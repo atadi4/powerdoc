@@ -60,6 +60,11 @@ export function activate(status?: 'onStartupFinished', arg?: string): void {
 			catch { /* 面板可能已关闭 */ }
 			await powerCheck();
 		});
+		// 面板点「定位」时，由主进程去选中器件（面板拿不到 API 时的兜底）
+		(eda as any).sys_MessageBus.subscribePublic('powerdoc:locate', async (msg: any) => {
+			const des = msg?.designator;
+			if (des) await locateDesignator(String(des));
+		});
 	}
 	catch (e) { console.warn('[powerdoc] 消息总线订阅失败', e); }
 }
@@ -209,6 +214,27 @@ export async function fillParams(): Promise<void> {
 	catch (e: any) {
 		console.error(e);
 		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 补参数失败');
+	}
+}
+
+/** 在原理图里选中并缩放到某个位号 */
+async function locateDesignator(designator: string): Promise<boolean> {
+	try {
+		const api = (eda as any).sch_PrimitiveComponent;
+		const all = await api.getAll();
+		const hit = (all ?? []).find((c: any) => (c.designator ?? c.value?.designator) === designator);
+		if (!hit) {
+			(eda as any).sys_ToastMessage?.showMessage?.(`没在原理图里找到 ${designator}`);
+			return false;
+		}
+		const id = hit.id ?? hit.primitiveId ?? hit.value?.id;
+		await (eda as any).sch_SelectControl.doSelectPrimitives([id]);
+		await (eda as any).dmt_EditorControl.zoomToSelectedPrimitives();
+		return true;
+	}
+	catch (e) {
+		console.warn('[powerdoc] 定位失败', e);
+		return false;
 	}
 }
 

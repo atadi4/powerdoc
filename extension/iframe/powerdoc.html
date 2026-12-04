@@ -36,7 +36,7 @@
 </style>
 </head>
 <body>
-<h1>电源体检</h1>
+<div class="head"><h1>电源体检</h1><button id="copy">复制报告</button></div>
 <div id="app" class="empty">正在读取结果…</div>
 <div class="foot">离线静态分析。缺数据时会明确告诉你"算不了"，不会瞎猜。</div>
 <script>
@@ -81,15 +81,69 @@
     var rest = lines.slice(1).map(function (l) { return l.replace(/^\s+/, ''); });
     html += '<div class="row"><div class="mark">' + esc(mark) + '</div><div class="body">' +
             '<div class="title ' + sev + '">' + esc(title) + '</div>' +
-            rest.map(function (l) {
-              var cls = l.indexOf('解决') === 0 ? 'fix' : (l.indexOf('位置') === 0 ? 'where' : 'fix');
-              return '<div class="' + cls + '">' + esc(l) + '</div>';
-            }).join('') +
+            restHtml(rest) +
             '</div></div>';
   });
 
   app.className = '';
   app.innerHTML = html;
+
+  function restHtml(rest) {
+    return rest.map(function (l) {
+      if (l.indexOf('位置') === 0) {
+        var names = l.replace(/^位置[：:]/, '').split(/[、,，\s]+/).filter(Boolean);
+        var btns = names.map(function (n) {
+          return '<button class="locate" data-des="' + esc(n) + '">定位 ' + esc(n) + '</button>';
+        }).join('');
+        return '<div class="where">' + esc(l) + '</div>' + (btns ? '<div class="btns">' + btns + '</div>' : '');
+      }
+      return '<div class="fix">' + esc(l) + '</div>';
+    }).join('');
+  }
+
+  function say(msg) {
+    var f = document.querySelector('.foot');
+    if (f) f.textContent = msg;
+  }
+
+  function locate(des) {
+    var api = window.eda && window.eda.sch_PrimitiveComponent;
+    try {
+      if (api && api.getAll) {
+        api.getAll().then(function (list) {
+          var hit = (list || []).filter(function (c) {
+            return (c.designator || (c.value && c.value.designator)) === des;
+          })[0];
+          if (!hit) { say('没在原理图里找到 ' + des); return; }
+          var id = hit.id || hit.primitiveId || (hit.value && hit.value.id);
+          Promise.resolve(window.eda.sch_SelectControl.doSelectPrimitives([id])).then(function () {
+            try { window.eda.dmt_EditorControl.zoomToSelectedPrimitives(); } catch (e) {}
+            say('已定位到 ' + des);
+          });
+        });
+        return;
+      }
+    } catch (e) {}
+    try {
+      var bus = window.eda && window.eda.sys_MessageBus;
+      if (bus && bus.publishPublic) { bus.publishPublic('powerdoc:locate', { designator: des }); say('正在定位 ' + des); return; }
+    } catch (e) {}
+    say('当前面板无法定位，请在原理图里搜索 ' + des);
+  }
+
+  function copyReport() {
+    var text = (cfg && cfg.text) ? cfg.text : '';
+    try {
+      navigator.clipboard.writeText(text).then(function () { say('报告已复制'); }, function () { say('复制失败'); });
+    } catch (e) { say('复制失败'); }
+  }
+
+  document.addEventListener('click', function (e) {
+    var t = e.target;
+    if (!t) return;
+    if (t.id === 'copy') { copyReport(); return; }
+    if (t.className && String(t.className).indexOf('locate') >= 0) locate(t.getAttribute('data-des'));
+  });
 
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
