@@ -35,7 +35,9 @@ export function classify(component) {
   const des = norm(component.designator);
   const pins = pinsOf(component);
   const reasons = [];
-  const text = `${component.deviceName ?? ""} ${component.value ?? ""} ${component.part ?? ""}`;
+  const rawText = `${component.deviceName ?? ""} ${component.value ?? ""} ${component.part ?? ""}`;
+  // 坏的 BOM 会把几十个值拼成一串，这种文本不能当型号用
+  const text = (rawText.length > 80 || (rawText.match(/,/g) ?? []).length >= 6) ? "" : rawText;
 
   const strongVin = any(pins, PIN.vinStrong);
   const strongVout = any(pins, PIN.voutStrong);

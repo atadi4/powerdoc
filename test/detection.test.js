@@ -107,3 +107,14 @@ test("PADS 网表的 *PART* 分区不会被当成网络", () => {
   assert.equal(nets[0].name, "+5V");
   assert.equal(nets[0].pins.length, 2);
 });
+
+test("整列拼成一行导出的坏 BOM 不会造出一堆稳压器", async () => {
+  const { parseBom } = await import("../src/core/parse/bom.js");
+  const garbage = "0Ω,0.1uF,1kΩ,4.7uH,5mΩ,MP2225GJ-Z,INA240A2DR,IR2110STRPBF,STM32F103,150uH";
+  const bom = ["Designator\tComment\tFootprint", `U1,U2,U3\t${garbage}\tC0603,C0805`].join("\n");
+  const comps = parseBom(bom);
+  assert.equal(comps.length, 3);
+  for (const c of comps) {
+    assert.notEqual(classify(c).kind, "regulator", `${c.designator} 不应被判为稳压器`);
+  }
+});

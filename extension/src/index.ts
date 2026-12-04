@@ -97,17 +97,47 @@ function pick(obj: any, keys: string[]): any {
 
 const fileToText = async (file?: File) => (file ? await file.text() : '');
 
-/** BOM：位号、型号、封装，以及用户自定义的 Isat / ILoad / Fsw 等属性 */
-async function readBom(): Promise<string> {
-	const wanted = ['Designator', 'Comment', 'Footprint', 'Part', 'Isat', 'ILoad', 'IoutMax', 'Fsw', 'Vin', 'Vout'];
+/** BOM 是否被导出成了"整列拼成一行"的坏格式：同一串长文本套给所有位号 */
+function bomLooksBroken(text: string): boolean {
+	if (!text.trim()) return true;
 	try {
-		const f = await (eda as any).sch_ManufactureData.getBomFile(undefined, 'csv', undefined, undefined, undefined, wanted);
-		const text = await fileToText(f);
-		if (text) return text;
+		const comps = parseBom(text);
+		if (comps.length < 2) return true;
+		const vals = comps.map((c) => String(c.value ?? "")).filter(Boolean);
+		if (!vals.length) return false;
+		const bad = vals.filter((v) => v.length > 80 || (v.match(/,/g) ?? []).length >= 6);
+		return bad.length / vals.length > 0.5;
 	}
-	catch (e) { console.warn('[powerdoc] BOM（带自定义列）失败，改用默认列', e); }
-	const f = await (eda as any).sch_ManufactureData.getBomFile(undefined, 'csv');
-	return fileToText(f);
+	catch {
+		return true;
+	}
+}
+
+let bomStatus = '未读取';
+
+/** BOM：位号、型号、封装。默认模板不对时，再尝试带自定义列的模板 */
+async function readBom(): Promise<string> {
+	const fetchBom = async (props?: string[]) => {
+		try {
+			const f = await (eda as any).sch_ManufactureData.getBomFile(undefined, 'csv', undefined, undefined, undefined, props);
+			return await fileToText(f);
+		}
+		catch (e) {
+			console.warn('[powerdoc] BOM 读取失败', e);
+			return "";
+		}
+	};
+
+	const plain = await fetchBom();
+	if (!bomLooksBroken(plain)) { bomStatus = "默认模板"; return plain; }
+
+	const wanted = ["Designator", "Comment", "Footprint", "Part", "Isat", "ILoad", "IoutMax", "Fsw", "Vin", "Vout"];
+	const rich = await fetchBom(wanted);
+	if (!bomLooksBroken(rich)) { bomStatus = "自定义列模板"; return rich; }
+
+	bomStatus = "不可用（已忽略）";
+	console.warn('[powerdoc] BOM 两份都不可用，改用网表推断');
+	return "";
 }
 
 /** 网表：谁和谁连在一起 */
@@ -209,7 +239,7 @@ export async function powerDump(): Promise<void> {
 		catch (e) { identified = `识别失败：${String(e)}`; }
 
 		const preview = [
-			`BOM ${bomText.length} 字符：`,
+			`BOM ${bomText.length} 字符（${bomStatus}）：`,
 			bomText.slice(0, 1200),
 			'',
 			`网表 ${netlistText.length} 字符：`,
