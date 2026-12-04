@@ -87,7 +87,13 @@ export function checkRail(rail) {
     if (!L) missing.push({ label: "电感值", attr: "L", example: "4.7u", at: rail.inductor?.designator ?? des });
     if (!cout) missing.push({ label: "输出电容", attr: "C", example: "22u", at: rail.caps[0]?.component.designator ?? des });
 
-    if (!missing.length) {
+    if (!missing.length && vout > vin) {
+      // 升压/升降压的纹波公式与降压不同，这里不硬算
+      out.push(item("unknown", "NOT_BUCK", `${rail.net} 的输入电压低于输出电压，看起来是升压或升降压电路，当前版本只核算降压`, {
+        where: [{ designator: des }],
+        fix: { kind: "advice", text: "降压公式不适用，这颗芯片的纹波与电感饱和需要按升压另行核算" },
+      }));
+    } else if (!missing.length) {
       const duty = 1 - vout / vin;
       const dI = (vout * duty) / (L * fsw); // 电感纹波电流
       const ipeak = iout + dI / 2;

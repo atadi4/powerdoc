@@ -17,6 +17,7 @@ export function buildPowerTree(schematic) {
 
   /** @type {Map<string, any>} */
   const rails = new Map();
+  const issues = [];
 
   for (const { component: c, d } of regulators) {
     const vinNets = netsOfPins(c, PIN.vin);
@@ -43,6 +44,15 @@ export function buildPowerTree(schematic) {
     }
 
     if (!outNet) continue;
+    if (rails.has(outNet)) {
+      const prev = rails.get(outNet);
+      issues.push({
+        severity: "error",
+        code: "RAIL_CONFLICT",
+        message: `${prev.regulator.designator} 和 ${c.designator} 都输出到 ${outNet}，两条电源被硬接到一起`,
+      });
+      continue;
+    }
     rails.set(outNet, {
       net: outNet,
       regulator: c,
@@ -76,7 +86,6 @@ export function buildPowerTree(schematic) {
   }
 
   const tree = [...rails.values()].filter((r) => (r.parents ?? []).length === 0);
-  const issues = [];
 
   // 环路检测
   const state = new Map();

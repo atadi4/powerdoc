@@ -63,7 +63,7 @@ src/core/              纯分析库，不依赖 EDA，可在 Node 里单元测�
   parse/bom.js         BOM CSV 解析
   parse/netlist.js     网表解析（兼容 PROTEL / PADS 等格式）
   assemble.js          组装：BOM + 网表 + 引脚名 → 原理图 IR
-test/                  13 个单元测试
+test/                  19 个单元测试
 demo.js                不接 EDA 的演示
 extension/             EasyEDA 扩展工程（官方 pro-api-sdk）
   src/index.ts         适配层：从 EDA 取数据、展示结果
