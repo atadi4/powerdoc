@@ -62,6 +62,13 @@ export function checkRail(rail) {
     } else {
       out.push(item("ok", "RAIL_MARGIN", `${des} 电流余量充足（用了 ${Math.round(pct * 100)}%）`));
     }
+  } else if (iRating == null && knownLoads.length > 0) {
+    out.push(item("unknown", "RAIL_NO_RATING", `算不了 ${rail.net} 的电流余量：不知道 ${des} 的额定电流`, {
+      where: [{ designator: des }],
+      fill: [`${des} 增加 IoutMax=1`],
+      requests: [{ designator: des, attr: "IoutMax", example: "1", label: "额定电流" }],
+      fix: { kind: "fill", text: `给 ${des} 加一个 IoutMax 属性（单位 A，数据手册里的最大输出电流）` },
+    }));
   } else if (iRating != null && loads.length > 0) {
     out.push(item("unknown", "RAIL_NO_LOAD_CURRENT", `算不了 ${rail.net} 的电流余量：有 ${loads.length - knownLoads.length} 个负载没填电流`, { where: loads.filter((l) => l.current == null).map((l) => ({ designator: l.designator })), requests: loads.filter((l) => l.current == null).map((l) => ({ designator: l.designator, attr: "ILoad", example: "0.1", label: "负载电流" })), fix: { kind: "fill", text: "给这些器件加一个 ILoad 属性（单位 A），或者告诉我它们是干什么的，我来估" } }));
   }
@@ -117,6 +124,86 @@ export function checkRail(rail) {
         fix: { kind: "fill", text: `在器件属性里加：${missing.map((m) => `${m.attr}=${m.example}`).join("、")}` },
       }));
     }
+  }
+
+  if (rail.topology !== "switching") {
+    out.push(...checkLinear(rail, { vin, vout, iout }));
+  }
+
+  return out;
+}
+
+/** 常见封装的结到环境热阻（°C/W），取典型值，用于量级判断 */
+const THETA_JA = [
+  [/SOT[-_ ]?223/i, 62],
+  [/SOT[-_ ]?89/i, 100],
+  [/SOT[-_ ]?23/i, 250],
+  [/TO[-_ ]?252|DPAK/i, 45],
+  [/TO[-_ ]?220/i, 50],
+  [/SOP[-_ ]?8|SOIC[-_ ]?8|ESOP/i, 90],
+  [/DFN|QFN/i, 60],
+  [/TO[-_ ]?92/i, 220],
+];
+
+function thetaJa(text) {
+  const s = String(text ?? "");
+  for (const [re, v] of THETA_JA) if (re.test(s)) return v;
+  return undefined;
+}
+
+/** LDO / 线性稳压：压差、耗散与结温。发热是新手最常见的炸板原因。 */
+function checkLinear(rail, ctx) {
+  const out = [];
+  const reg = rail.regulator;
+  const des = reg.designator;
+  const vin = ctx?.vin;
+  const vout = ctx?.vout;
+  const iout = ctx?.iout;
+  const worstCase = attr(reg, "Iout", "IOUT", "OutputCurrent") == null && iout != null;
+
+  const missing = [];
+  if (vin == null) missing.push({ label: "输入电压", attr: "Vin", example: "5", at: des });
+  if (vout == null) missing.push({ label: "输出电压", attr: "Vout", example: "3.3", at: des });
+  if (iout == null) missing.push({ label: "输出电流", attr: "Iout", example: "0.3", at: des });
+
+  if (missing.length) {
+    out.push(item("unknown", "LDO_NO_DATA", `算不了 ${rail.net} 的发热：缺${missing.map((m) => m.label).join("、")}`, {
+      where: [...new Set(missing.map((m) => m.at))].map((d) => ({ designator: d })),
+      fill: missing.map((m) => `${m.at} 增加 ${m.attr}=${m.example}`),
+      requests: missing,
+      fix: { kind: "fill", text: `在器件属性里加：${missing.map((m) => `${m.attr}=${m.example}`).join("、")}` },
+    }));
+    return out;
+  }
+
+  const drop = vin - vout;
+  if (drop <= 0) {
+    out.push(item("error", "LDO_NEGATIVE_DROP", `${des} 的输入电压不高于输出电压，线性稳压器无法工作`, { where: [{ designator: des }], fix: { kind: "advice", text: "检查输入电源与输出目标电压是否搞反" } }));
+    return out;
+  }
+
+  const power = drop * iout;
+  const eff = Math.round((vout / vin) * 100);
+  out.push(item("info", "LDO_OP", `${rail.net}：压差 ${formatSI(drop, "V")}，耗散约 ${formatSI(power, "W")}${worstCase ? "（按额定电流估算，实际可能更低）" : ""}，效率约 ${eff}%`));
+
+  const theta = thetaJa(reg.footprint ?? reg.deviceName);
+  if (theta != null) {
+    const tj = 25 + power * theta;
+    if (tj > 125) {
+      out.push(item("error", "LDO_OVERHEAT", `${des} 会过热：估算结温 ${Math.round(tj)}°C（室温 25°C 起算），超过 125°C`, { where: [{ designator: des }], fix: { kind: "advice", text: "降低输入电压、改用开关电源，或换更大封装并加大铜皮" } }));
+    } else if (tj > 100) {
+      out.push(item("warning", "LDO_HOT", `${des} 发热偏高：估算结温 ${Math.round(tj)}°C，余量不大`, { where: [{ designator: des }], fix: { kind: "advice", text: "加大铜皮散热，或确认环境温度不会更高" } }));
+    } else {
+      out.push(item("ok", "LDO_THERMAL", `${des} 结温估算 ${Math.round(tj)}°C，可以接受`));
+    }
+  } else {
+    out.push(item("unknown", "LDO_NO_PACKAGE", `算不了 ${des} 会不会过热：没有封装信息`, { where: [{ designator: des }], fix: { kind: "fill", text: "确认这颗芯片的封装（SOT-223、SOT-23、TO-252 等）" } }));
+  }
+
+  if (drop < 0.35) {
+    out.push(item("warning", "LDO_DROPOUT", `${des} 的压差只有 ${formatSI(drop, "V")}，多数 LDO 需要更大压差才能稳住输出`, { where: [{ designator: des }], fix: { kind: "advice", text: "确认这颗 LDO 的压差规格（数据手册里的 Vdo）" } }));
+  } else if (drop < 1) {
+    out.push(item("info", "LDO_DROPOUT_MARGIN", `${des} 的压差 ${formatSI(drop, "V")} 偏小，负载突增时可能跌出稳压`, { where: [{ designator: des }] }));
   }
 
   return out;
@@ -177,6 +264,17 @@ export function checkSequencing(tree) {
 export function runChecks(schematic) {
   const tree = buildPowerTree(schematic);
   const items = [...tree.issues];
+
+  // 空结果不能显示成"一切正常"——那是最误导人的一种输出
+  if (!(schematic.components ?? []).length) {
+    items.push(item("error", "NOTHING_READ", "没读到任何元件：BOM 和网表都是空的", {
+      fix: { kind: "advice", text: "确认当前打开的是已保存的工程，再点「诊断信息」看看到底读到了什么" },
+    }));
+  } else if (!tree.rails.size) {
+    items.push(item("unknown", "NO_RAIL", "没识别到电源电路：没有找到带输入输出的稳压器", {
+      fix: { kind: "advice", text: "常见原因：电源芯片位号不是 U/Q 开头、用的是电源模块、或 BOM 里没有型号。点「诊断信息」查看读取内容" },
+    }));
+  }
   for (const rail of tree.rails.values()) items.push(...checkRail(rail));
   items.push(...checkSequencing(tree));
   return { tree, items };
