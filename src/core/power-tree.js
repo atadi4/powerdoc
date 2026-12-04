@@ -1,0 +1,105 @@
+/**
+ * 电源树建模
+ * 从原理图的连通性里找出「谁给谁供电」，构成一棵树。
+ * 输入轨道（rail）由稳压器的输出引脚定义；开关电源的输出轨道从 SW 节点经电感推出。
+ */
+import { indexSchematic, norm } from "./ir.js";
+import { classify, netsOfPins, PIN } from "./detect.js";
+
+export function buildPowerTree(schematic) {
+  const { components, pinsByNet } = indexSchematic(schematic);
+  const detections = components.map((c) => ({ component: c, d: classify(c) }));
+
+  const regulators = detections.filter((x) => x.d.kind === "regulator");
+  const inductors = detections.filter((x) => x.d.kind === "inductor");
+  const caps = detections.filter((x) => x.d.kind === "capacitor");
+  const resistors = detections.filter((x) => x.d.kind === "resistor");
+
+  /** @type {Map<string, any>} */
+  const rails = new Map();
+
+  for (const { component: c, d } of regulators) {
+    const vinNets = netsOfPins(c, PIN.vin);
+    const voutNets = netsOfPins(c, PIN.vout);
+    let outNet = voutNets[0];
+    let viaInductor;
+
+    // 尝试从电感推出输出轨道：
+    //   优先 SW 节点；没有引脚名时，退化为"除输入轨以外、挂着电感的那条网络"
+    const allNets = (c.pins ?? []).map((p) => p.net).filter(Boolean);
+    let candidates = netsOfPins(c, PIN.sw);
+    if (!candidates.length) candidates = allNets.filter((n) => !vinNets.includes(n));
+    if (!candidates.length) candidates = allNets;
+
+    for (const candNet of candidates) {
+      const hit = inductors.find(({ component: L }) => (L.pins ?? []).some((p) => p.net === candNet));
+      if (!hit) continue;
+      const other = (hit.component.pins ?? []).find((p) => p.net && p.net !== candNet);
+      if (other?.net && !vinNets.includes(other.net)) {
+        outNet = other.net;
+        viaInductor = hit.component;
+        break;
+      }
+    }
+
+    if (!outNet) continue;
+    rails.set(outNet, {
+      net: outNet,
+      regulator: c,
+      detection: d,
+      inputNets: [...new Set(vinNets)],
+      inductor: viaInductor,
+      topology: viaInductor ? "switching" : d.topology,
+      loads: [],
+      caps: [],
+      resistors: [],
+    });
+  }
+
+  // 建立上下级关系
+  for (const rail of rails.values()) {
+    rail.parents = rail.inputNets.map((n) => rails.get(n)).filter(Boolean);
+    for (const p of rail.parents) (p.children ??= []).push(rail);
+  }
+
+  // 收集每个轨道上挂的东西
+  for (const rail of rails.values()) {
+    for (const { component: c, pin } of pinsByNet.get(rail.net) ?? []) {
+      if (c === rail.regulator || c === rail.inductor) continue;
+      const kind = classify(c).kind;
+      const entry = { component: c, pin };
+      if (kind === "capacitor") rail.caps.push(entry);
+      else if (kind === "resistor") rail.resistors.push(entry);
+      else if (kind === "inductor") { /* 过滤电感 */ }
+      else rail.loads.push(entry);
+    }
+  }
+
+  const tree = [...rails.values()].filter((r) => (r.parents ?? []).length === 0);
+  const issues = [];
+
+  // 环路检测
+  const state = new Map();
+  const walk = (rail, path) => {
+    if (state.get(rail) === "visiting") {
+      issues.push({ severity: "error", code: "RAIL_CYCLE", message: `电源轨存在环路：${[...path, rail.net].join(" → ")}` });
+      return;
+    }
+    if (state.get(rail) === "done") return;
+    state.set(rail, "visiting");
+    for (const child of rail.children ?? []) walk(child, [...path, rail.net]);
+    state.set(rail, "done");
+  };
+  for (const root of tree) walk(root, []);
+
+  return { components, detections, regulators, inductors, caps, resistors, rails, tree, issues };
+}
+
+/** 拍平成"根 → 叶"的层级清单，便于报告输出 */
+export function flatten(tree, depth = 0, out = []) {
+  for (const rail of tree) {
+    out.push({ rail, depth });
+    flatten(rail.children ?? [], depth + 1, out);
+  }
+  return out;
+}
