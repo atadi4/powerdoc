@@ -10,9 +10,58 @@ import { runChecks } from '../../src/core/checks.js';
 import { renderReport, headline } from '../../src/core/report.js';
 
 const REPORT_KEY = 'powerdoc-last-report';
+const PARAMS_KEY = 'powerdoc-params';
+const PENDING_KEY = 'powerdoc-pending';
+
+type ParamMap = Record<string, Record<string, string>>;
+
+/** 用户补过的参数（按位号 → 属性 → 值），会覆盖 BOM 里的同名属性 */
+function readParams(): ParamMap {
+	try {
+		return ((eda as any).sys_Storage.getExtensionUserConfig(PARAMS_KEY) as ParamMap) ?? {};
+	}
+	catch {
+		return {};
+	}
+}
+
+function applyParams(components: any[], params: ParamMap): void {
+	for (const c of components) {
+		const p = params[c.designator];
+		if (!p) continue;
+		c.attrs = c.attrs ?? {};
+		for (const [k, v] of Object.entries(p)) {
+			if (v != null && v !== '') c.attrs[k] = String(v);
+		}
+	}
+}
+
+/** 从体检结果里收集"缺什么参数"，去重后交给补参数面板 */
+function collectRequests(items: any[]): Array<{ designator: string; attr: string; example: string; label: string }> {
+	const seen = new Set<string>();
+	const out: Array<{ designator: string; attr: string; example: string; label: string }> = [];
+	for (const i of items) {
+		for (const r of i.requests ?? []) {
+			const key = `${r.designator}:${r.attr}`;
+			if (seen.has(key)) continue;
+			seen.add(key);
+			out.push(r);
+		}
+	}
+	return out;
+}
 
 export function activate(status?: 'onStartupFinished', arg?: string): void {
 	if (arg) console.log('[powerdoc] activate', status, arg);
+	// 补参数面板保存后发消息回来，直接重新体检
+	try {
+		(eda as any).sys_MessageBus.subscribePublic('powerdoc:rerun', async () => {
+			try { await (eda as any).sys_IFrame.closeIFrame('powerdoc-params'); }
+			catch { /* 面板可能已关闭 */ }
+			await powerCheck();
+		});
+	}
+	catch (e) { console.warn('[powerdoc] 消息总线订阅失败', e); }
 }
 
 /** 从多种候选字段里取值，避免依赖未公开的数据结构 */
@@ -83,7 +132,9 @@ async function collect() {
 	if (!netlistText.trim()) {
 		throw new Error('拿不到网表。请确认当前打开的是原理图/工程，并且已经保存过。');
 	}
-	return assembleSchematic({ bomText, netlistText, pinNames });
+	const schematic = assembleSchematic({ bomText, netlistText, pinNames });
+	applyParams(schematic.components, readParams());
+	return schematic;
 }
 
 /** 一键体检 */
@@ -138,6 +189,26 @@ export async function powerDump(): Promise<void> {
 	}
 	catch (e: any) {
 		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 诊断失败');
+	}
+}
+
+/** 补参数：把"缺什么"变成"问你几个数" */
+export async function fillParams(): Promise<void> {
+	try {
+		const schematic = await collect();
+		const { items } = runChecks(schematic);
+		const requests = collectRequests(items ?? []);
+		if (!requests.length) {
+			(eda as any).sys_ToastMessage?.showMessage?.('没有需要补的参数，当前数据够用');
+			return;
+		}
+		const existing = readParams();
+		await (eda as any).sys_Storage.setExtensionUserConfig(PENDING_KEY, { requests, existing, at: Date.now() });
+		await (eda as any).sys_IFrame.openIFrame('/iframe/params.html', 520, 560, 'powerdoc-params', { title: '补参数' });
+	}
+	catch (e: any) {
+		console.error(e);
+		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 补参数失败');
 	}
 }
 

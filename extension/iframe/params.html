@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>补参数</title>
+<style>
+  :root {
+    --bg:#fff; --fg:#1a1a1a; --muted:#6b7280; --line:#e5e7eb; --card:#f9fafb;
+    --accent:#2563eb; --accent-fg:#fff; --ok:#16a34a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1e1e1e; --fg:#e5e7eb; --muted:#9ca3af; --line:#333; --card:#262626;
+            --accent:#3b82f6; --ok:#4ade80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg);
+         font:13px/1.6 "Microsoft YaHei","PingFang SC",system-ui,sans-serif; }
+  h1 { font-size:15px; margin:0 0 4px; font-weight:600; }
+  .hint { color:var(--muted); margin:0 0 14px; font-size:12px; }
+  .group { background:var(--card); border:1px solid var(--line); border-radius:8px;
+           padding:12px 14px; margin-bottom:10px; }
+  .des { font-weight:600; margin-bottom:8px; }
+  label { display:flex; align-items:center; gap:8px; margin:8px 0; }
+  label .name { flex:0 0 84px; color:var(--muted); }
+  input { flex:1; min-width:0; padding:6px 8px; border:1px solid var(--line);
+          border-radius:6px; background:var(--bg); color:var(--fg); font:inherit; }
+  input:focus { outline:2px solid var(--accent); outline-offset:-1px; }
+  .unit { flex:0 0 auto; color:var(--muted); font-size:12px; }
+  .actions { display:flex; gap:8px; margin-top:14px; }
+  button { padding:8px 14px; border-radius:6px; border:1px solid var(--line);
+           background:var(--bg); color:var(--fg); font:inherit; cursor:pointer; }
+  button.primary { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }
+  button:hover { opacity:.9; }
+  .foot { color:var(--muted); font-size:11px; margin-top:12px; }
+  .ok { color:var(--ok); font-weight:600; }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body>
+<h1>补参数</h1>
+<p class="hint">这几项工具推不出来，填一次就会记住，下次自动套用。</p>
+<div id="app"></div>
+<div class="actions" id="actions" hidden>
+  <button id="save" class="primary">保存并重新体检</button>
+  <button id="skip">先不填</button>
+</div>
+<div class="foot" id="foot"></div>
+<script>
+(function () {
+  var UNITS = {
+    Iout: "A", ILoad: "A", Isat: "A", Vin: "V", Vout: "V",
+    Fsw: "Hz（可写 500k）", L: "H（可写 4.7u）", C: "F（可写 22u）"
+  };
+  function hasEda() {
+    try { return !!(window.eda && window.eda.sys_Storage && window.eda.sys_Storage.getExtensionUserConfig); }
+    catch (e) { return false; }
+  }
+  function read(key) {
+    try {
+      if (hasEda()) { var v = window.eda.sys_Storage.getExtensionUserConfig(key); if (v) return v; }
+    } catch (e) {}
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; } catch (e) {}
+    return null;
+  }
+  function write(key, val) {
+    try {
+      if (hasEda()) { window.eda.sys_Storage.setExtensionUserConfig(key, val); return true; }
+    } catch (e) {}
+    try { localStorage.setItem(key, JSON.stringify(val)); return true; } catch (e) {}
+    return false;
+  }
+  function publish(topic, msg) {
+    try {
+      var bus = window.eda && window.eda.sys_MessageBus;
+      if (bus && bus.publishPublic) { bus.publishPublic(topic, msg); return true; }
+    } catch (e) {}
+    return false;
+  }
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  var app = document.getElementById("app");
+  var actions = document.getElementById("actions");
+  var foot = document.getElementById("foot");
+  var pending = read("powerdoc-pending");
+  var requests = pending && pending.requests ? pending.requests : [];
+  var existing = (pending && pending.existing) || {};
+
+  if (!requests.length) {
+    app.innerHTML = '<p class="empty">没有需要补的参数，直接重新体检就好。</p>';
+    return;
+  }
+
+  var groups = [];
+  var index = {};
+  requests.forEach(function (r) {
+    if (!index[r.designator]) { index[r.designator] = { designator: r.designator, items: [] }; groups.push(index[r.designator]); }
+    index[r.designator].items.push(r);
+  });
+
+  var html = "";
+  groups.forEach(function (g) {
+    html += '<div class="group"><div class="des">' + esc(g.designator) + "</div>";
+    g.items.forEach(function (r) {
+      var prev = existing[r.designator] && existing[r.designator][r.attr];
+      html += "<label>"
+        + '<span class="name">' + esc(r.label || r.attr) + "</span>"
+        + '<input data-des="' + esc(r.designator) + '" data-attr="' + esc(r.attr) + '"'
+        + ' value="' + esc(prev || "") + '" placeholder="例如 ' + esc(r.example) + '" inputmode="decimal" />'
+        + '<span class="unit">' + esc(UNITS[r.attr] || "") + "</span>"
+        + "</label>";
+    });
+    html += "</div>";
+  });
+  app.innerHTML = html;
+  actions.hidden = false;
+
+  document.getElementById("save").addEventListener("click", function () {
+    var params = JSON.parse(JSON.stringify(existing));
+    var inputs = document.querySelectorAll("input[data-des]");
+    for (var i = 0; i < inputs.length; i++) {
+      var el = inputs[i];
+      var v = (el.value || "").trim();
+      var des = el.getAttribute("data-des");
+      var attr = el.getAttribute("data-attr");
+      params[des] = params[des] || {};
+      if (v) params[des][attr] = v; else delete params[des][attr];
+      if (params[des] && Object.keys(params[des]).length === 0) delete params[des];
+    }
+    write("powerdoc-params", params);
+    try { if (hasEda() && window.eda.sys_Storage.deleteExtensionUserConfig) window.eda.sys_Storage.deleteExtensionUserConfig("powerdoc-pending"); } catch (e) {}
+    try { localStorage.removeItem("powerdoc-pending"); } catch (e) {}
+
+    var sent = publish("powerdoc:rerun", { at: Date.now() });
+    app.innerHTML = '<p class="ok">已保存。</p>';
+    actions.hidden = true;
+    foot.textContent = sent
+      ? "正在重新体检…"
+      : "已保存。请从菜单再点一次「一键体检」查看结果。";
+  });
+
+  document.getElementById("skip").addEventListener("click", function () {
+    try { if (hasEda() && window.eda.sys_IFrame) window.eda.sys_IFrame.closeIFrame("powerdoc-params"); } catch (e) {}
+  });
+
+  if (!hasEda()) {
+    foot.textContent = "提示：当前面板没有拿到扩展接口，保存可能不生效。";
+  }
+})();
+</script>
+</body>
+</html>

@@ -63,7 +63,7 @@ export function checkRail(rail) {
       out.push(item("ok", "RAIL_MARGIN", `${des} 电流余量充足（用了 ${Math.round(pct * 100)}%）`));
     }
   } else if (iRating != null && loads.length > 0) {
-    out.push(item("unknown", "RAIL_NO_LOAD_CURRENT", `算不了 ${rail.net} 的电流余量：有 ${loads.length - knownLoads.length} 个负载没填电流`, { where: loads.filter((l) => l.current == null).map((l) => ({ designator: l.designator })), fix: { kind: "fill", text: "给这些器件加一个 ILoad 属性（单位 A），或者告诉我它们是干什么的，我来估" } }));
+    out.push(item("unknown", "RAIL_NO_LOAD_CURRENT", `算不了 ${rail.net} 的电流余量：有 ${loads.length - knownLoads.length} 个负载没填电流`, { where: loads.filter((l) => l.current == null).map((l) => ({ designator: l.designator })), requests: loads.filter((l) => l.current == null).map((l) => ({ designator: l.designator, attr: "ILoad", example: "0.1", label: "负载电流" })), fix: { kind: "fill", text: "给这些器件加一个 ILoad 属性（单位 A），或者告诉我它们是干什么的，我来估" } }));
   }
 
   // ---- 开关电源：纹波与电感饱和 ----
@@ -101,6 +101,7 @@ export function checkRail(rail) {
         out.push(item("unknown", "INDUCTOR_NO_ISAT", `算不了电感 ${rail.inductor.designator} 会不会饱和：没有饱和电流数据`, {
           where: [{ designator: rail.inductor.designator }],
           fill: [`${rail.inductor.designator} 增加 Isat=3.0`],
+          requests: [{ designator: rail.inductor.designator, attr: "Isat", example: "3.0", label: "饱和电流" }],
           fix: { kind: "fill", text: `给电感 ${rail.inductor.designator} 加一个 Isat 属性（单位 A，数据手册里就有）` },
         }));
       }
@@ -112,6 +113,7 @@ export function checkRail(rail) {
       out.push(item("unknown", "RIPPLE_NO_DATA", `算不了 ${rail.net} 的纹波：缺${missing.map((m) => m.label).join("、")}`, {
         where: [...new Set(missing.map((m) => m.at))].map((d) => ({ designator: d })),
         fill: missing.map((m) => `${m.at} 增加 ${m.attr}=${m.example}`),
+        requests: missing.map((m) => ({ designator: m.at, attr: m.attr, example: m.example, label: m.label })),
         fix: { kind: "fill", text: `在器件属性里加：${missing.map((m) => `${m.attr}=${m.example}`).join("、")}` },
       }));
     }
