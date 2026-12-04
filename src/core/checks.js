@@ -35,9 +35,13 @@ export function checkRail(rail) {
   const reg = rail.regulator;
   const des = reg.designator;
   const vout = parseSI(attr(reg, "Vout", "VOUT", "OutputVoltage")) ?? guessVoltage(rail.net);
+  // 输入电压：优先取属性，其次按上游网络名，最后从"稳压器引脚上名字像电压的网络"里取最大值
+  const vinNets = (reg.pins ?? []).map((p) => p.net).filter((n) => n && n !== rail.net);
+  const vinGuesses = vinNets.map(guessVoltage).filter((v) => v != null);
   const vin =
     parseSI(attr(reg, "Vin", "VIN", "InputVoltage")) ??
-    guessVoltage(rail.parents?.[0]?.net ?? rail.inputNets?.[0]);
+    guessVoltage(rail.parents?.[0]?.net ?? rail.inputNets?.[0]) ??
+    (vinGuesses.length ? Math.max(...vinGuesses) : undefined);
   const iout = parseSI(attr(reg, "Iout", "IOUT", "OutputCurrent", "IoutMax"));
   const fsw = parseSI(attr(reg, "Fsw", "FSW", "SwitchingFrequency"));
 
@@ -65,14 +69,18 @@ export function checkRail(rail) {
   // ---- 开关电源：纹波与电感饱和 ----
   if (rail.topology === "switching") {
     const L = parseSI(attr(rail.inductor ?? {}, "L", "Inductance")) ?? parseSI(rail.inductor?.value);
-    const cout = rail.caps.reduce((s, { component: c }) => s + (parseSI(attr(c, "C", "Capacitance")) ?? parseSI(c.value) ?? 0), 0);
-    const missing = [];
-    if (vin == null) missing.push("输入电压");
-    if (vout == null) missing.push("输出电压");
-    if (iout == null) missing.push("输出电流");
-    if (fsw == null) missing.push("开关频率");
+    const cout = rail.caps.reduce((sum, { component: c }) => sum + (parseSI(attr(c, "C", "Capacitance")) ?? parseSI(c.value) ?? 0), 0);
 
-    if (!missing.length && L && cout) {
+    // 缺什么、加到哪个器件、示例填什么 —— 报告要能直接照着做
+    const missing = [];
+    if (vin == null) missing.push({ label: "输入电压", attr: "Vin", example: "12", at: des });
+    if (vout == null) missing.push({ label: "输出电压", attr: "Vout", example: "3.3", at: des });
+    if (iout == null) missing.push({ label: "输出电流", attr: "Iout", example: "2", at: des });
+    if (fsw == null) missing.push({ label: "开关频率", attr: "Fsw", example: "500k", at: des });
+    if (!L) missing.push({ label: "电感值", attr: "L", example: "4.7u", at: rail.inductor?.designator ?? des });
+    if (!cout) missing.push({ label: "输出电容", attr: "C", example: "22u", at: rail.caps[0]?.component.designator ?? des });
+
+    if (!missing.length) {
       const duty = 1 - vout / vin;
       const dI = (vout * duty) / (L * fsw); // 电感纹波电流
       const ipeak = iout + dI / 2;
@@ -90,14 +98,22 @@ export function checkRail(rail) {
           out.push(item("ok", "INDUCTOR_SAT", `电感 ${rail.inductor.designator} 饱和余量充足`));
         }
       } else if (rail.inductor) {
-        out.push(item("unknown", "INDUCTOR_NO_ISAT", `算不了电感 ${rail.inductor.designator} 会不会饱和：没有饱和电流数据`, { where: [{ designator: rail.inductor.designator }], fix: { kind: "fill", text: "给电感加一个 Isat 属性（单位 A），数据手册里就有" } }));
+        out.push(item("unknown", "INDUCTOR_NO_ISAT", `算不了电感 ${rail.inductor.designator} 会不会饱和：没有饱和电流数据`, {
+          where: [{ designator: rail.inductor.designator }],
+          fill: [`${rail.inductor.designator} 增加 Isat=3.0`],
+          fix: { kind: "fill", text: `给电感 ${rail.inductor.designator} 加一个 Isat 属性（单位 A，数据手册里就有）` },
+        }));
       }
 
       if (vripple > vout * 0.05) {
         out.push(item("warning", "RIPPLE_HIGH", `${rail.net} 纹波偏大（约 ${formatSI(vripple, "V")}，超过输出电压的 5%）`, { where: [{ designator: des }], fix: { kind: "advice", text: "加大输出电容，或提高开关频率" } }));
       }
     } else {
-      out.push(item("unknown", "RIPPLE_NO_DATA", `算不了 ${rail.net} 的纹波：缺少 ${missing.join("、") || "电感值或输出电容"}`, { where: [{ designator: des }], fix: { kind: "fill", text: "在器件属性里补上这些参数，或者运行自动识别" } }));
+      out.push(item("unknown", "RIPPLE_NO_DATA", `算不了 ${rail.net} 的纹波：缺${missing.map((m) => m.label).join("、")}`, {
+        where: [...new Set(missing.map((m) => m.at))].map((d) => ({ designator: d })),
+        fill: missing.map((m) => `${m.at} 增加 ${m.attr}=${m.example}`),
+        fix: { kind: "fill", text: `在器件属性里加：${missing.map((m) => `${m.attr}=${m.example}`).join("、")}` },
+      }));
     }
   }
 

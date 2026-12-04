@@ -56,13 +56,20 @@
 
   var blocks = String(cfg.text).split(/\n\n+/);
   var treeBlock = null;
+  var needsBlock = null;
   var items = [];
   blocks.forEach(function (b) {
     if (b.indexOf('电源树') === 0 || b.indexOf('电源树：') === 0) treeBlock = b.replace(/^电源树[：:]\s*/, '');
+    else if (b.indexOf('需要补的数据') === 0) needsBlock = b;
     else if (/^[❌⚠️✅ℹ️❔]/u.test(b.trim())) items.push(b.trim());
   });
 
   if (treeBlock) html += '<pre class="tree">' + esc(treeBlock) + '</pre>';
+  if (needsBlock) {
+    var lines = needsBlock.split(String.fromCharCode(10)).slice(1).map(function (l) { return l.replace(/^\s*[·•]\s*/, ''); });
+    html += '<div class="needs"><div class="needs-title">需要补的数据（补上就能算）</div>' +
+            lines.map(function (l) { return '<div>· ' + esc(l) + '</div>'; }).join('') + '</div>';
+  }
 
   var SEV = { '❌': 'error', '⚠️': 'warning', '✅': 'ok', 'ℹ️': 'info', '❔': 'unknown' };
   items.forEach(function (b) {

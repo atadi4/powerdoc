@@ -21,7 +21,12 @@ export function headline(items) {
   const s = summarize(items);
   if (s.error) return `❌ 发现 ${s.error} 项硬伤，${s.warning + s.unknown} 项待确认`;
   if (s.warning) return `⚠️  发现 ${s.warning} 项隐患；${s.unknown} 项因缺数据没算`;
-  if (s.unknown) return `❔ 没发现明显问题，但还有 ${s.unknown} 项因缺数据没算`;
+  if (s.unknown) {
+    const checked = s.ok + s.info;
+    return checked > 0
+      ? `❔ 已检查的部分没问题，但还有 ${s.unknown} 项缺数据没算`
+      : `❔ 体检没做完：${s.unknown} 项缺数据，补上就能算`;
+  }
   return "✅ 看起来没问题";
 }
 
@@ -48,6 +53,13 @@ export function renderReport(items, tree) {
     lines.push("");
     lines.push("电源树：");
     lines.push(renderTree(tree));
+  }
+
+  const fills = [...new Set(items.flatMap((i) => i.fill ?? []))];
+  if (fills.length) {
+    lines.push("");
+    lines.push("需要补的数据（补上就能算）：");
+    for (const f of fills) lines.push(`  · ${f}`);
   }
 
   const shown = sorted.filter((i) => i.severity !== "ok" || items.length <= 6);
