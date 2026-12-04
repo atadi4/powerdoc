@@ -172,13 +172,8 @@ export async function powerCheck(): Promise<void> {
 		catch (e) { console.warn('[powerdoc] 报告暂存失败', e); }
 
 		console.log(text);
-		try {
-			await (eda as any).sys_IFrame.openIFrame('/iframe/powerdoc.html', 460, 620, 'powerdoc', { title: '电源体检' });
-		}
-		catch (e) {
-			console.warn('[powerdoc] 面板打开失败，退化为弹窗', e);
-			(eda as any).sys_Dialog.showInformationMessage(text, '电源体检');
-		}
+		// 弹窗是所有客户端版本上都可靠的展示方式，先保证用户一定看得到报告
+		(eda as any).sys_Dialog.showInformationMessage(text, `电源体检 v${extensionConfig.version}`);
 		(eda as any).sys_ToastMessage?.showMessage?.(headline(items));
 	}
 	catch (e: any) {
@@ -249,6 +244,17 @@ export async function fillParams(): Promise<void> {
 	catch (e: any) {
 		console.error(e);
 		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 补参数失败');
+	}
+}
+
+/** 图文报告（实验）：依赖 iframe 与扩展的通信，部分客户端版本可能显示空白 */
+export async function powerPanel(): Promise<void> {
+	try {
+		await (eda as any).sys_IFrame.openIFrame('/iframe/powerdoc.html', 460, 620, 'powerdoc', { title: '电源体检' });
+	}
+	catch (e: any) {
+		(eda as any).sys_Dialog.showInformationMessage(`图文面板打不开：${String(e?.message ?? e)}
+请改用「一键体检」查看文本报告`, '电源体检');
 	}
 }
 
