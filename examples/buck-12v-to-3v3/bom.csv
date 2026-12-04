@@ -1,0 +1,8 @@
+Designator,Comment,Footprint,Quantity,Iout,IoutMax,Fsw,Isat,ILoad
+U1,TPS5430,SOIC-8,1,2,3,500k,,
+L1,4.7uH,IND-6x6,1,,,,5.0,
+C1,22uF,0805,1,,,,,
+C2,22uF,0805,1,,,,,
+R1,10k,0603,1,,,,,
+R2,3.3k,0603,1,,,,,
+U2,MCU,QFN-48,1,,,,,0.5

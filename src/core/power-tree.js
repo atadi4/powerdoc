@@ -3,7 +3,7 @@
  * 从原理图的连通性里找出「谁给谁供电」，构成一棵树。
  * 输入轨道（rail）由稳压器的输出引脚定义；开关电源的输出轨道从 SW 节点经电感推出。
  */
-import { indexSchematic, norm } from "./ir.js";
+import { indexSchematic, norm, guessVoltage } from "./ir.js";
 import { classify, netsOfPins, PIN } from "./detect.js";
 
 export function buildPowerTree(schematic) {
@@ -40,6 +40,19 @@ export function buildPowerTree(schematic) {
         outNet = other.net;
         viaInductor = hit.component;
         break;
+      }
+    }
+
+    // 线性稳压没有电感可推：若芯片上恰好有两条名字带电压的网络，较低的那条当输出
+    if (!outNet) {
+      const volted = [...new Set((c.pins ?? []).map((p) => p.net).filter(Boolean))]
+        .map((n) => ({ n, v: guessVoltage(n) }))
+        .filter((x) => x.v != null && x.v > 0);
+      if (volted.length === 2) {
+        volted.sort((a, b) => a.v - b.v);
+        outNet = volted[0].n;
+        vinNets.length = 0;
+        vinNets.push(volted[1].n);
       }
     }
 

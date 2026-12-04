@@ -15,10 +15,25 @@ const PENDING_KEY = 'powerdoc-pending';
 
 type ParamMap = Record<string, Record<string, string>>;
 
-/** 用户补过的参数（按位号 → 属性 → 值），会覆盖 BOM 里的同名属性 */
-function readParams(): ParamMap {
+/** 当前工程标识：补的参数只对同一个工程生效，避免 U1 的参数串到别的板子上 */
+async function projectKey(): Promise<string> {
 	try {
-		return ((eda as any).sys_Storage.getExtensionUserConfig(PARAMS_KEY) as ParamMap) ?? {};
+		const info = await (eda as any).dmt_Project?.getCurrentProjectInfo?.();
+		const id = info?.uuid ?? info?.projectUuid ?? info?.name;
+		if (id) return String(id);
+	}
+	catch { /* 拿不到就用默认键 */ }
+	return 'default';
+}
+
+async function paramsKey(): Promise<string> {
+	return `${PARAMS_KEY}:${await projectKey()}`;
+}
+
+/** 用户补过的参数（按位号 → 属性 → 值），会覆盖 BOM 里的同名属性 */
+async function readParams(): Promise<ParamMap> {
+	try {
+		return ((eda as any).sys_Storage.getExtensionUserConfig(await paramsKey()) as ParamMap) ?? {};
 	}
 	catch {
 		return {};
@@ -138,7 +153,7 @@ async function collect() {
 		throw new Error('拿不到网表。请确认当前打开的是原理图/工程，并且已经保存过。');
 	}
 	const schematic = assembleSchematic({ bomText, netlistText, pinNames });
-	applyParams(schematic.components, readParams());
+	applyParams(schematic.components, await readParams());
 	return schematic;
 }
 
@@ -207,8 +222,9 @@ export async function fillParams(): Promise<void> {
 			(eda as any).sys_ToastMessage?.showMessage?.('没有需要补的参数，当前数据够用');
 			return;
 		}
-		const existing = readParams();
-		await (eda as any).sys_Storage.setExtensionUserConfig(PENDING_KEY, { requests, existing, at: Date.now() });
+		const existing = await readParams();
+		const key = await paramsKey();
+		await (eda as any).sys_Storage.setExtensionUserConfig(PENDING_KEY, { requests, existing, key, at: Date.now() });
 		await (eda as any).sys_IFrame.openIFrame('/iframe/params.html', 520, 560, 'powerdoc-params', { title: '补参数' });
 	}
 	catch (e: any) {

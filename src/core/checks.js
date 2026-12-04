@@ -3,23 +3,13 @@
  * 每一条检查都必须回答三件事：结论（红/黄/绿）、人话原因、以及"缺什么数据所以算不了"。
  * 宁可不报，不可误报 —— 误报会让用户立刻不信任这个工具。
  */
-import { parseSI, formatSI, norm } from "./ir.js";
+import { parseSI, formatSI, norm, guessVoltage } from "./ir.js";
 import { classify, netsOfPins, PIN } from "./detect.js";
 import { buildPowerTree } from "./power-tree.js";
 
 const item = (severity, code, title, extra = {}) => ({ severity, code, title, ...extra });
 
-/** 从网络名猜电压：+3V3 -> 3.3, VBUS/12V -> 12 ... 猜不到返回 undefined */
-export function guessVoltage(netName) {
-  const s = String(netName ?? "");
-  let m = s.match(/(\d+)V(\d+)/i); // 3V3, 1V8
-  if (m) return parseFloat(`${m[1]}.${m[2]}`);
-  m = s.match(/(\d+(?:\.\d+)?)\s*V/i); // 12V, 5.0V
-  if (m) return parseFloat(m[1]);
-  m = s.match(/V(?:CC|DD)(\d*)/i);
-  if (m && m[1]) return parseFloat(m[1]);
-  return undefined;
-}
+export { guessVoltage };
 
 const attr = (c, ...keys) => {
   for (const k of keys) {
@@ -108,7 +98,7 @@ export function checkRail(rail) {
         } else if (ipeak > isat * 0.8) {
           out.push(item("warning", "INDUCTOR_SAT_MARGIN", `电感 ${rail.inductor.designator} 饱和余量偏小（峰值 ${formatSI(ipeak, "A")} / 额定 ${formatSI(isat, "A")}）`, { where: [{ designator: rail.inductor.designator }] }));
         } else {
-          out.push(item("ok", "INDUCTOR_SAT", `电感 ${rail.inductor.designator} 饱和余量充足`));
+          out.push(item("ok", "INDUCTOR_SAT_OK", `电感 ${rail.inductor.designator} 饱和余量充足`));
         }
       } else if (rail.inductor) {
         out.push(item("unknown", "INDUCTOR_NO_ISAT", `算不了电感 ${rail.inductor.designator} 会不会饱和：没有饱和电流数据`, {

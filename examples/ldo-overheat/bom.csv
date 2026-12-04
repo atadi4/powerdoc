@@ -1,0 +1,4 @@
+Designator,Comment,Footprint,Quantity,Iout,IoutMax,ILoad
+U1,AMS1117-3.3,SOT-223,1,0.5,1,
+C1,10uF,0805,1,,,
+U2,MCU,QFN-48,1,,,0.3

@@ -5,6 +5,7 @@
   "type": "module",
   "description": "电源体检 — EasyEDA 电源设计一键体检插件（核心分析库）",
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "cli": "node cli.js"
   }
 }

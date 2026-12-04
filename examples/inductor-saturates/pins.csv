@@ -1,0 +1,6 @@
+Designator,Pin,Name
+U1,1,VIN
+U1,2,SW
+U1,3,FB
+U1,4,EN
+U1,5,GND

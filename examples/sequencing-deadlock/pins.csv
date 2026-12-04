@@ -1,0 +1,11 @@
+Designator,Pin,Name
+U1,1,VIN
+U1,2,VOUT
+U1,3,PG
+U1,4,EN
+U1,5,GND
+U2,1,VIN
+U2,2,VOUT
+U2,3,PG
+U2,4,EN
+U2,5,GND

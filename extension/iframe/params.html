@@ -89,6 +89,7 @@
   var pending = read("powerdoc-pending");
   var requests = pending && pending.requests ? pending.requests : [];
   var existing = (pending && pending.existing) || {};
+  var targetKey = (pending && pending.key) || "powerdoc-params";
 
   if (!requests.length) {
     app.innerHTML = '<p class="empty">没有需要补的参数，直接重新体检就好。</p>';
@@ -131,7 +132,7 @@
       if (v) params[des][attr] = v; else delete params[des][attr];
       if (params[des] && Object.keys(params[des]).length === 0) delete params[des];
     }
-    write("powerdoc-params", params);
+    write(targetKey, params);
     try { if (hasEda() && window.eda.sys_Storage.deleteExtensionUserConfig) window.eda.sys_Storage.deleteExtensionUserConfig("powerdoc-pending"); } catch (e) {}
     try { localStorage.removeItem("powerdoc-pending"); } catch (e) {}
 

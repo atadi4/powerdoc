@@ -34,6 +34,7 @@
 | 线性稳压（LDO）压差与结温估算 | ✅ |
 | 上电时序死锁（PG→EN 成环） | ✅ |
 | 空结果保护（没识别到电源时不说“没问题”） | ✅ |
+| 命令行形态（不打开 EDA 也能跑，可做 CI 门禁） | ✅ |
 | 结果面板（iframe，可一键定位到器件、复制报告） | ✅ |
 | 补参数弹窗（缺什么就问什么，填一次记住） | ✅ |
 | 从 EDA 读取 BOM / 网表 / 引脚名 | ✅ 待真机验证 |
@@ -54,6 +55,8 @@
 ## 目录
 
 ```
+cli.js                 命令行入口：node cli.js examples/...
+examples/              4 个可运行测试案例（BOM + 网表 + 引脚名）
 src/core/              纯分析库，不依赖 EDA，可在 Node 里单元测试
   ir.js                中间表示（元件 / 引脚 / 网络）
   detect.js            元件识别（引脚名规则 + 型号降级）
@@ -82,6 +85,10 @@ extension/             EasyEDA 扩展工程（官方 pro-api-sdk）
 # 核心逻辑测试（无需 EDA）
 node --test
 node demo.js
+
+# 命令行体检（无需 EDA，含 4 个示例）
+node cli.js examples/buck-12v-to-3v3
+node cli.js examples/ldo-overheat     # 存在硬伤时退出码为 1
 
 # 构建插件
 cd extension

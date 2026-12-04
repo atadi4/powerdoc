@@ -1,0 +1,4 @@
+Designator,Pin,Name
+U1,1,VIN
+U1,2,VOUT
+U1,3,GND

@@ -44,3 +44,15 @@ export function indexSchematic(schematic) {
   }
   return { components, byId, pinsByNet };
 }
+
+/** 从网络名猜电压：+3V3 -> 3.3, 12V -> 12, VCC5 -> 5；猜不到返回 undefined */
+export function guessVoltage(netName) {
+  const t = String(netName ?? "");
+  let m = t.match(/(\d+)V(\d+)/i); // 3V3, 1V8
+  if (m) return parseFloat(`${m[1]}.${m[2]}`);
+  m = t.match(/(\d+(?:\.\d+)?)\s*V/i); // 12V, 5.0V
+  if (m) return parseFloat(m[1]);
+  m = t.match(/V(?:CC|DD)(\d*)/i);
+  if (m && m[1]) return parseFloat(m[1]);
+  return undefined;
+}
