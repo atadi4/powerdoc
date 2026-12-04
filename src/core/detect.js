@@ -77,8 +77,11 @@ export function classify(component) {
 
   // 引脚名为空时降级：按器件型号猜（置信度低，但比什么都不做强）
   const REG_NAME = /LDO|BUCK|BOOST|DC[\s-]?DC|SWITCHER|REGULATOR|CONVERTER|TPS\d|LM\d|MP\d|SGM|RT\d|XL\d|SY\d|MT\d|AMS\d|AP\d|LT\d|MAX\d|TMI|ETA\d|FP\d|SDB|HT\d|L78|L79/i;
+  // 已知的线性稳压家族：即使旁边挂着电感，也不按开关电源算
+  const LINEAR_NAME = /1117|LDO|78\d\d|79\d\d|LM317|LM337|SPX|HT7\d|XC62|MIC5\d|LP29\d|TLV7\d/i;
   if (/^[UQ]\d/.test(des) && REG_NAME.test(text)) {
-    const switching = /BUCK|BOOST|DC[\s-]?DC|SWITCH|CONVERTER/i.test(text);
+    const linearByName = LINEAR_NAME.test(text);
+    const switching = !linearByName && /BUCK|BOOST|DC[\s-]?DC|SWITCH|CONVERTER/i.test(text);
     return {
       kind: "regulator",
       topology: switching ? "switching" : "linear",
@@ -87,6 +90,7 @@ export function classify(component) {
       hasEn: false,
       hasPg: false,
       confidence: "low",
+      linearByName,
       reasons: ["没有引脚名，按型号关键词推测为电源芯片"],
     };
   }

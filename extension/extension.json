@@ -3,7 +3,7 @@
 	"uuid": "721c3776e0464eb5bbced29da7e0c305",
 	"displayName": "电源体检",
 	"description": "一键体检原理图中的电源设计：电源树、电流余量、纹波与电感饱和、上电时序。缺数据时明确说算不了，不瞎猜。",
-	"version": "0.4.3",
+	"version": "0.4.4",
 	"publisher": "PowerDoc",
 	"engines": {
 		"eda": "^3.2.0"

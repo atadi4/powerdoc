@@ -74,7 +74,7 @@ export function buildPowerTree(schematic) {
       detection: d,
       inputNets: [...new Set(vinNets)],
       inductor: viaInductor,
-      topology: (viaInductor || d.switching) ? "switching" : d.topology,
+      topology: d.linearByName ? "linear" : ((viaInductor || d.switching) ? "switching" : d.topology),
       loads: [],
       caps: [],
       resistors: [],

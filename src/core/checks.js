@@ -158,6 +158,8 @@ function checkLinear(rail, ctx) {
   const vout = ctx?.vout;
   const iout = ctx?.iout;
   const worstCase = attr(reg, "Iout", "IOUT", "OutputCurrent") == null && iout != null;
+  // 引脚名全是编号时，无法判断哪边是输入、哪边是输出
+  const pinNamesMissing = (reg.pins ?? []).every((p) => !p.name || /^\d+$/.test(String(p.name).trim()));
 
   const missing = [];
   if (vin == null) missing.push({ label: "输入电压", attr: "Vin", example: "5", at: des });
@@ -176,7 +178,20 @@ function checkLinear(rail, ctx) {
 
   const drop = vin - vout;
   if (drop <= 0) {
-    out.push(item("error", "LDO_NEGATIVE_DROP", `${des} 的输入电压不高于输出电压，线性稳压器无法工作`, { where: [{ designator: des }], fix: { kind: "advice", text: "检查输入电源与输出目标电压是否搞反" } }));
+    if (pinNamesMissing) {
+      // 引脚名缺失时输入输出可能是同一条轨，不能据此判定设计有错
+      out.push(item("unknown", "LDO_IO_UNKNOWN", `算不了 ${des} 的压差：这颗芯片的引脚没有名称，判断不出输入和输出`, {
+        where: [{ designator: des }],
+        fill: [`${des} 增加 Vin=5`, `${des} 增加 Vout=3.3`],
+        requests: [
+          { designator: des, attr: "Vin", example: "5", label: "输入电压" },
+          { designator: des, attr: "Vout", example: "3.3", label: "输出电压" },
+        ],
+        fix: { kind: "fill", text: "在属性里直接写 Vin 和 Vout，比推断可靠" },
+      }));
+    } else {
+      out.push(item("error", "LDO_NEGATIVE_DROP", `${des} 的输入电压不高于输出电压，线性稳压器无法工作`, { where: [{ designator: des }], fix: { kind: "advice", text: "检查输入电源与输出目标电压是否搞反" } }));
+    }
     return out;
   }
 

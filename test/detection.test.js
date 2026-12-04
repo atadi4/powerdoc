@@ -48,3 +48,29 @@ test("从型号读输出电压", () => {
   assert.equal(voltageFromPart("AMS1117-5.0"), 5);
   assert.equal(voltageFromPart("TPS5430"), undefined);
 });
+
+test("型号是 AMS1117 时，旁边挂电感也不按开关电源算", () => {
+  const schematic = {
+    components: [
+      { id: "u1", designator: "U1", deviceName: "AMS1117-5.0", pins: [pin(1, "1", "5V"), pin(2, "2", "+5V"), pin(3, "3", "GND")] },
+      { id: "l4", designator: "L4", value: "600R", pins: [pin(1, "1", "+5V"), pin(2, "2", "VCC")] },
+    ],
+  };
+  const tree = buildPowerTree(schematic);
+  const rail = [...tree.rails.values()].find((r) => r.regulator.designator === "U1");
+  assert.ok(rail, "应识别出 U1 的电源轨");
+  assert.equal(rail.topology, "linear");
+});
+
+test("引脚名全是编号时，不武断报「输入不高于输出」", async () => {
+  const { runChecks } = await import("../src/core/checks.js");
+  const schematic = {
+    components: [
+      { id: "u1", designator: "U1", deviceName: "AMS1117-5.0", attrs: { Iout: "0.4" }, pins: [pin(1, "1", "5V"), pin(2, "2", "+5V"), pin(3, "3", "GND")] },
+      { id: "l4", designator: "L4", value: "600R", pins: [pin(1, "1", "+5V"), pin(2, "2", "VCC")] },
+    ],
+  };
+  const { items } = runChecks(schematic);
+  assert.equal(items.some((i) => i.code === "LDO_NEGATIVE_DROP"), false);
+  assert.ok(items.some((i) => i.code === "LDO_IO_UNKNOWN"));
+});
