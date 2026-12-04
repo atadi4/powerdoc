@@ -8,6 +8,7 @@ import extensionConfig from '../extension.json' with { type: 'json' };
 import { assembleSchematic } from '../../src/core/assemble.js';
 import { runChecks } from '../../src/core/checks.js';
 import { buildPowerTree } from '../../src/core/power-tree.js';
+import { parseBom } from '../../src/core/parse/bom.js';
 import { renderReport, headline } from '../../src/core/report.js';
 
 const REPORT_KEY = 'powerdoc-last-report';
@@ -209,12 +210,21 @@ export async function powerDump(): Promise<void> {
 
 		const preview = [
 			`BOM ${bomText.length} 字符：`,
-			bomText.slice(0, 400),
+			bomText.slice(0, 1200),
 			'',
 			`网表 ${netlistText.length} 字符：`,
-			netlistText.slice(0, 600),
+			netlistText.slice(0, 1200),
 			'',
 			`引脚名 ${pins.size} 条`,
+			'',
+			(() => {
+				try {
+					const comps = parseBom(bomText);
+					const sample = comps.slice(0, 6).map((c: any) => `${c.designator}=${c.value ?? '?'}`);
+					return `BOM 解析出 ${comps.length} 个元件：${sample.join('，')}`;
+				}
+				catch (e) { return `BOM 解析失败：${String(e)}`; }
+			})(),
 			'',
 			identified,
 		].join('\n');

@@ -1,10 +1,25 @@
 /**
  * BOM 解析
- * 不依赖 EDA：输入 CSV 文本，输出元件清单。
+ * 不依赖 EDA：输入 BOM 文本，输出元件清单。
  * 自定义属性列（Isat / ILoad / Fsw / Vin ...）原样收进 attrs，这是用户补充数据的唯一入口。
+ * EDA 导出的 BOM 可能是逗号、制表符或分号分隔，这里自动探测。
  */
 
-export function parseCsv(text) {
+/** 探测分隔符：取表头行里出现次数最多的那个 */
+export function detectDelimiter(text) {
+  const first = String(text ?? "").replace(/^\uFEFF/, "").split(/\r?\n/).find((l) => l.trim()) ?? "";
+  const candidates = ["\t", ",", ";"];
+  let best = ",";
+  let bestCount = 0;
+  for (const d of candidates) {
+    const count = first.split(d).length - 1;
+    if (count > bestCount) { bestCount = count; best = d; }
+  }
+  return best;
+}
+
+export function parseCsv(text, delimiter) {
+  const sep = delimiter ?? detectDelimiter(text);
   const rows = [];
   let row = [];
   let field = "";
@@ -18,7 +33,7 @@ export function parseCsv(text) {
         else inQuotes = false;
       } else field += ch;
     } else if (ch === '"') inQuotes = true;
-    else if (ch === ",") { row.push(field); field = ""; }
+    else if (ch === sep) { row.push(field); field = ""; }
     else if (ch === "\n") { row.push(field); rows.push(row); row = []; field = ""; }
     else if (ch !== "\r") field += ch;
   }

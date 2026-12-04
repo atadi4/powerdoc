@@ -19,11 +19,19 @@ export function parseNetlist(text) {
     return cur;
   };
 
+  let skipping = false;
+
   for (const raw of lines) {
     let line = raw.replace(/[,;]$/, "").trim();
     if (!line) continue;
     if (/^[(){}[\]]+$/.test(line)) continue;
     if (HEADER.test(line)) continue;
+    if (line.startsWith("!")) continue; // PADS 文件头
+
+    // PADS 的 *PART* / *REMARK* 是分区，里面的行不是连接关系
+    if (/^\*\s*(PART|REMARK|ROUTE|LAYER|VIA|DEVICE)\b/i.test(line)) { skipping = true; continue; }
+    if (/^\*\s*(NET|SIGNAL)\s*\*/i.test(line)) skipping = false;
+    if (skipping) continue;
 
     // 显式网络标记：*NET* VCC / NET=VCC / NET VCC
     let m = line.match(/^\*\s*(?:NET|SIGNAL)\s*\*\s*(.+)$/i) || line.match(/^NET\s*[=:]\s*(.+)$/i) || line.match(/^NET\s+(.+)$/i);

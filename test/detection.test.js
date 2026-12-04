@@ -74,3 +74,36 @@ test("引脚名全是编号时，不武断报「输入不高于输出」", async
   assert.equal(items.some((i) => i.code === "LDO_NEGATIVE_DROP"), false);
   assert.ok(items.some((i) => i.code === "LDO_IO_UNKNOWN"));
 });
+
+test("制表符分隔的 BOM 也能解析", async () => {
+  const { parseBom } = await import("../src/core/parse/bom.js");
+  const tsv = ["Designator\tComment\tFootprint\tPart\tIsat", "L1\t10uH\tIND-TH_L23\tXR6826\t3.0"].join("\n");
+  const comps = parseBom(tsv);
+  assert.equal(comps.length, 1);
+  assert.equal(comps[0].designator, "L1");
+  assert.equal(comps[0].value, "10uH");
+  assert.equal(comps[0].attrs.Isat, "3.0");
+});
+
+test("封装写着 IND-TH 的器件即使位号是 U1 也算电感", () => {
+  const toroid = { designator: "U1", footprint: "IND-TH_L23.0-W11.0-XR6826TS151MVL8", pins: [pin(1, "1", "A"), pin(2, "2", "B")] };
+  assert.equal(classify(toroid).kind, "inductor");
+});
+
+test("PADS 网表的 *PART* 分区不会被当成网络", () => {
+  const text = [
+    "!PADS-POWERPCB-V9.0-MILS-CP936!",
+    "*REMARK* Schematic",
+    "*PART* ITEMS",
+    "D2 SMA_L4.4-W2.8",
+    "U1 IND-TH_L23.0",
+    "*NET*",
+    "*SIGNAL* +5V",
+    "U13.2",
+    "C7.1",
+  ].join("\n");
+  const nets = parseNetlist(text);
+  assert.equal(nets.length, 1);
+  assert.equal(nets[0].name, "+5V");
+  assert.equal(nets[0].pins.length, 2);
+});

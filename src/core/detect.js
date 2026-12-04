@@ -95,11 +95,18 @@ export function classify(component) {
     };
   }
 
+  const fp = String(component.footprint ?? "");
+
   // 位号必须带数字，避免 LED3 被当成电感、CN1 被当成电容
   if (/^LED\d/i.test(des)) return { kind: "led", confidence: "high", reasons: ["位号 LED"] };
-  if (/^L\d/i.test(des) || /INDUCT/i.test(text)) {
-    return { kind: "inductor", confidence: /^L\d/i.test(des) ? "high" : "low", reasons: ["位号或器件名指示电感"] };
+
+  // 电感：位号 L1，或封装/型号写明 IND-TH / IND-SMD / INDUCTOR
+  const byFootprint = /(^|[\s_-])IND([-_ ]|$)/i.test(fp);
+  if (/^L\d/i.test(des) || /INDUCT/i.test(text) || byFootprint) {
+    const byDesignator = /^L\d/i.test(des);
+    return { kind: "inductor", confidence: byDesignator ? "high" : "medium", reasons: [byDesignator ? "位号指示电感" : "封装或器件名指示电感"] };
   }
+
   if (/^C\d/i.test(des)) return { kind: "capacitor", confidence: "high", reasons: ["位号 C"] };
   if (/^R\d/i.test(des)) return { kind: "resistor", confidence: "high", reasons: ["位号 R"] };
   if (/^D\d/i.test(des)) return { kind: "diode", confidence: "high", reasons: ["位号 D"] };
