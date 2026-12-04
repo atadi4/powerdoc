@@ -27,19 +27,21 @@ export function buildPowerTree(schematic) {
 
     // 尝试从电感推出输出轨道：
     //   优先 SW 节点；没有引脚名时，退化为"除输入轨以外、挂着电感的那条网络"
-    const allNets = (c.pins ?? []).map((p) => p.net).filter(Boolean);
-    let candidates = netsOfPins(c, PIN.sw);
-    if (!candidates.length) candidates = allNets.filter((n) => !vinNets.includes(n));
-    if (!candidates.length) candidates = allNets;
+    if (!outNet) {
+      const allNets = (c.pins ?? []).map((p) => p.net).filter(Boolean);
+      let candidates = netsOfPins(c, PIN.sw);
+      if (!candidates.length) candidates = allNets.filter((n) => !vinNets.includes(n));
+      if (!candidates.length) candidates = allNets;
 
-    for (const candNet of candidates) {
-      const hit = inductors.find(({ component: L }) => (L.pins ?? []).some((p) => p.net === candNet));
-      if (!hit) continue;
-      const other = (hit.component.pins ?? []).find((p) => p.net && p.net !== candNet);
-      if (other?.net && !vinNets.includes(other.net)) {
-        outNet = other.net;
-        viaInductor = hit.component;
-        break;
+      for (const candNet of candidates) {
+        const hit = inductors.find(({ component: L }) => (L.pins ?? []).some((p) => p.net === candNet));
+        if (!hit) continue;
+        const other = (hit.component.pins ?? []).find((p) => p.net && p.net !== candNet);
+        if (other?.net && !vinNets.includes(other.net)) {
+          outNet = other.net;
+          viaInductor = hit.component;
+          break;
+        }
       }
     }
 
@@ -72,7 +74,7 @@ export function buildPowerTree(schematic) {
       detection: d,
       inputNets: [...new Set(vinNets)],
       inductor: viaInductor,
-      topology: viaInductor ? "switching" : d.topology,
+      topology: (viaInductor || d.switching) ? "switching" : d.topology,
       loads: [],
       caps: [],
       resistors: [],

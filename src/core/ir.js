@@ -56,3 +56,11 @@ export function guessVoltage(netName) {
   if (m && m[1]) return parseFloat(m[1]);
   return undefined;
 }
+
+/** 从型号里读输出电压：AMS1117-3.3 -> 3.3, LM317-1.25 -> 1.25；读不到返回 undefined */
+export function voltageFromPart(text) {
+  const t = String(text ?? "");
+  const m = t.match(/(?:^|[-\s])(\d{1,2})\.(\d{1,2})(?!\d)/);
+  if (!m) return undefined;
+  return parseFloat(`${m[1]}.${m[2]}`);
+}

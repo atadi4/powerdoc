@@ -26,7 +26,7 @@ export function parseNetlist(text) {
     if (HEADER.test(line)) continue;
 
     // 显式网络标记：*NET* VCC / NET=VCC / NET VCC
-    let m = line.match(/^\*\s*NET\s*\*\s*(.+)$/i) || line.match(/^NET\s*[=:]\s*(.+)$/i) || line.match(/^NET\s+(.+)$/i);
+    let m = line.match(/^\*\s*(?:NET|SIGNAL)\s*\*\s*(.+)$/i) || line.match(/^NET\s*[=:]\s*(.+)$/i) || line.match(/^NET\s+(.+)$/i);
     if (m) { startNet(m[1]); continue; }
 
     // 一行多个 U1-1 R2-3 形式

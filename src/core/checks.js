@@ -3,7 +3,7 @@
  * 每一条检查都必须回答三件事：结论（红/黄/绿）、人话原因、以及"缺什么数据所以算不了"。
  * 宁可不报，不可误报 —— 误报会让用户立刻不信任这个工具。
  */
-import { parseSI, formatSI, norm, guessVoltage } from "./ir.js";
+import { parseSI, formatSI, norm, guessVoltage, voltageFromPart } from "./ir.js";
 import { classify, netsOfPins, PIN } from "./detect.js";
 import { buildPowerTree } from "./power-tree.js";
 
@@ -24,7 +24,9 @@ export function checkRail(rail) {
   const out = [];
   const reg = rail.regulator;
   const des = reg.designator;
-  const vout = parseSI(attr(reg, "Vout", "VOUT", "OutputVoltage")) ?? guessVoltage(rail.net);
+  const vout = parseSI(attr(reg, "Vout", "VOUT", "OutputVoltage"))
+    ?? guessVoltage(rail.net)
+    ?? voltageFromPart(reg.deviceName ?? reg.value ?? reg.part);
   // 输入电压：优先取属性，其次按上游网络名，最后从"稳压器引脚上名字像电压的网络"里取最大值
   const vinNets = (reg.pins ?? []).map((p) => p.net).filter((n) => n && n !== rail.net);
   const vinGuesses = vinNets.map(guessVoltage).filter((v) => v != null);
