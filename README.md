@@ -109,3 +109,9 @@ npm run build
 ## 声明
 
 分析全部在本地完成，不上传任何设计数据。
+
+## 许可证
+
+[Apache-2.0](./LICENSE) © 2026 atadi4
+
+`extension/` 目录基于嘉立创官方 [pro-api-sdk](https://github.com/easyeda/pro-api-sdk)，其原始许可证见 [extension/LICENSE](./extension/LICENSE)。
