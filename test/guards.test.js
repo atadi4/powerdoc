@@ -35,3 +35,19 @@ test("两个稳压器输出到同一网络会被报出来", () => {
   assert.ok(conflict, "两路输出硬接到一起应报冲突");
   assert.match(conflict.message, /U1.*U2|U2.*U1/);
 });
+
+test("分立 MOSFET 功率级会被识别并说明算不了", () => {
+  const schematic = {
+    components: [
+      { id: "l1", designator: "L1", value: "10uH", pins: [pin(1, "1", "SW1"), pin(2, "2", "SW2")] },
+      { id: "q1", designator: "Q1", pins: [pin(1, "G", "G1"), pin(2, "D", "SW1"), pin(3, "S", "GND")] },
+      { id: "q2", designator: "Q2", pins: [pin(1, "G", "G2"), pin(2, "D", "SW1"), pin(3, "S", "GND")] },
+      { id: "q3", designator: "Q3", pins: [pin(1, "G", "G3"), pin(2, "D", "SW2"), pin(3, "S", "GND")] },
+      { id: "q4", designator: "Q4", pins: [pin(1, "G", "G4"), pin(2, "D", "SW2"), pin(3, "S", "GND")] },
+    ],
+  };
+  const { items } = runChecks(schematic);
+  const stage = items.find((i) => i.code === "DISCRETE_STAGE");
+  assert.ok(stage, "MOSFET + 电感 应被识别为分立功率级");
+  assert.match(stage.title, /四开关升降压/);
+});

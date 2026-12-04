@@ -98,6 +98,18 @@ export function buildPowerTree(schematic) {
     }
   }
 
+  // 分立开关电源功率级：电感与 MOSFET 直接相连，但没有被任何集成稳压器占用
+  const stages = [];
+  for (const { component: L } of inductors) {
+    if ([...rails.values()].some((r) => r.inductor === L)) continue;
+    const nets = (L.pins ?? []).map((p) => p.net).filter(Boolean);
+    const fets = detections
+      .filter(({ component: c, d }) => d.kind === "mosfet" && (c.pins ?? []).some((p) => nets.includes(p.net)))
+      .map(({ component: c }) => c);
+    if (!fets.length) continue;
+    stages.push({ inductor: L, mosfets: fets, nets });
+  }
+
   const tree = [...rails.values()].filter((r) => (r.parents ?? []).length === 0);
 
   // 环路检测
@@ -114,7 +126,7 @@ export function buildPowerTree(schematic) {
   };
   for (const root of tree) walk(root, []);
 
-  return { components, detections, regulators, inductors, caps, resistors, rails, tree, issues };
+  return { components, detections, regulators, inductors, caps, resistors, rails, tree, stages, issues };
 }
 
 /** 拍平成"根 → 叶"的层级清单，便于报告输出 */

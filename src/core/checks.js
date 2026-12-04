@@ -257,6 +257,22 @@ export function checkSequencing(tree) {
   return out;
 }
 
+/** 分立开关电源：MOSFET + 电感 + 门极驱动，工况取决于控制策略，本版本只识别不核算 */
+export function checkDiscreteStages(tree) {
+  const out = [];
+  for (const st of tree.stages ?? []) {
+    const fets = st.mosfets.map((m) => m.designator).join("、");
+    const n = st.mosfets.length;
+    const kind = n >= 4 ? "四开关升降压（双向）" : n === 2 ? "两管半桥 / 升降压" : "单管开关";
+    out.push(item("unknown", "DISCRETE_STAGE",
+      `检测到分立开关电源：电感 ${st.inductor.designator} 与 ${fets} 组成${kind}电路，当前版本不核算它的纹波与饱和`, {
+        where: [st.inductor, ...st.mosfets].map((c) => ({ designator: c.designator })),
+        fix: { kind: "advice", text: "这是用 MOSFET 自己搭的功率级，工况取决于控制策略；如需核算，请按升压/降压分别用手算或仿真确认" },
+      }));
+  }
+  return out;
+}
+
 export function runChecks(schematic) {
   const tree = buildPowerTree(schematic);
   const items = [...tree.issues];
@@ -273,5 +289,6 @@ export function runChecks(schematic) {
   }
   for (const rail of tree.rails.values()) items.push(...checkRail(rail));
   items.push(...checkSequencing(tree));
+  items.push(...checkDiscreteStages(tree));
   return { tree, items };
 }

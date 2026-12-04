@@ -84,6 +84,7 @@ export function classify(component) {
   if (/^C/.test(des)) return { kind: "capacitor", confidence: "high", reasons: ["位号 C"] };
   if (/^R/.test(des)) return { kind: "resistor", confidence: "high", reasons: ["位号 R"] };
   if (/^D/.test(des)) return { kind: "diode", confidence: "high", reasons: ["位号 D"] };
+  if (/^Q/.test(des)) return { kind: "mosfet", confidence: "medium", reasons: ["位号 Q"] };
   return { kind: "unknown", confidence: "low", reasons: ["无法识别"] };
 }
 

@@ -7,6 +7,7 @@
 import extensionConfig from '../extension.json' with { type: 'json' };
 import { assembleSchematic } from '../../src/core/assemble.js';
 import { runChecks } from '../../src/core/checks.js';
+import { buildPowerTree } from '../../src/core/power-tree.js';
 import { renderReport, headline } from '../../src/core/report.js';
 
 const REPORT_KEY = 'powerdoc-last-report';
@@ -195,6 +196,22 @@ export async function powerDump(): Promise<void> {
 		const bomText = await readBom();
 		const netlistText = await readNetlist();
 		const pins = await readPinNames();
+		let identified = '';
+		try {
+			const schematic = assembleSchematic({ bomText, netlistText, pinNames: pins });
+			const tree = buildPowerTree(schematic);
+			const kinds: Record<string, number> = {};
+			for (const { d } of tree.detections) kinds[d.kind] = (kinds[d.kind] ?? 0) + 1;
+			const railNames = [...tree.rails.keys()];
+			const stageNames = (tree.stages ?? []).map((st: any) => `${st.inductor.designator}+${st.mosfets.map((m: any) => m.designator).join('/')}`);
+			identified = [
+				`识别：${Object.entries(kinds).map(([k, v]) => `${k}×${v}`).join('，')}`,
+				`电源轨：${railNames.join('，') || '无'}`,
+				`分立功率级：${stageNames.join('；') || '无'}`,
+			].join('\n');
+		}
+		catch (e) { identified = `识别失败：${String(e)}`; }
+
 		const preview = [
 			`BOM ${bomText.length} 字符：`,
 			bomText.slice(0, 400),
@@ -203,6 +220,8 @@ export async function powerDump(): Promise<void> {
 			netlistText.slice(0, 600),
 			'',
 			`引脚名 ${pins.size} 条`,
+			'',
+			identified,
 		].join('\n');
 		console.log('[powerdoc] 原始数据\n', bomText, '\n---\n', netlistText, '\n---', pins);
 		(eda as any).sys_Dialog.showInformationMessage(preview, `电源体检 · 诊断（v${extensionConfig.version}）`);
