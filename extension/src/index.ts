@@ -1,0 +1,150 @@
+/**
+ * 电源体检 · 扩展入口
+ *
+ * 职责很薄：只做「从 EDA 取数据」和「把结果给用户看」两件事。
+ * 所有判断逻辑都在 ../../src/core（纯 JS，不依赖 EDA，可在 Node 里单元测试）。
+ */
+import extensionConfig from '../extension.json' with { type: 'json' };
+import { assembleSchematic } from '../../src/core/assemble.js';
+import { runChecks } from '../../src/core/checks.js';
+import { renderReport, headline } from '../../src/core/report.js';
+
+const REPORT_KEY = 'powerdoc-last-report';
+
+export function activate(status?: 'onStartupFinished', arg?: string): void {
+	if (arg) console.log('[powerdoc] activate', status, arg);
+}
+
+/** 从多种候选字段里取值，避免依赖未公开的数据结构 */
+function pick(obj: any, keys: string[]): any {
+	for (const k of keys) {
+		const v = k.split('.').reduce((a: any, part) => (a == null ? a : a[part]), obj);
+		if (v != null && v !== '') return v;
+	}
+	return undefined;
+}
+
+const fileToText = async (file?: File) => (file ? await file.text() : '');
+
+/** BOM：位号、型号、封装，以及用户自定义的 Isat / ILoad / Fsw 等属性 */
+async function readBom(): Promise<string> {
+	const wanted = ['Designator', 'Comment', 'Footprint', 'Part', 'Isat', 'ILoad', 'IoutMax', 'Fsw', 'Vin', 'Vout'];
+	try {
+		const f = await (eda as any).sch_ManufactureData.getBomFile(undefined, 'csv', undefined, undefined, undefined, wanted);
+		const text = await fileToText(f);
+		if (text) return text;
+	}
+	catch (e) { console.warn('[powerdoc] BOM（带自定义列）失败，改用默认列', e); }
+	const f = await (eda as any).sch_ManufactureData.getBomFile(undefined, 'csv');
+	return fileToText(f);
+}
+
+/** 网表：谁和谁连在一起 */
+async function readNetlist(): Promise<string> {
+	for (const type of ['PROTEL', 'PADS', 'EASYEDA'] as const) {
+		try {
+			const f = await (eda as any).sch_ManufactureData.getNetlistFile(undefined, type);
+			const text = await fileToText(f);
+			if (text && text.trim()) return text;
+		}
+		catch (e) { console.warn('[powerdoc] 网表类型失败：', type, e); }
+	}
+	return '';
+}
+
+/**
+ * 引脚名（VIN / SW / FB / EN / PG）
+ * 这部分 API 目前是 beta，拿不到也不影响主流程 —— 会退化为"按型号猜"。
+ */
+async function readPinNames(): Promise<Map<string, string>> {
+	const map = new Map<string, string>();
+	try {
+		const api = (eda as any).sch_PrimitiveComponent;
+		if (!api?.getAllPrimitiveId || !api?.getAllPinsByPrimitiveId) return map;
+		const ids: string[] = await api.getAllPrimitiveId();
+		for (const id of ids) {
+			const comp = await api.get(id);
+			const des = pick(comp, ['designator', 'Designator', 'value.designator', 'name']);
+			if (!des) continue;
+			const pins = await api.getAllPinsByPrimitiveId(id);
+			for (const p of pins ?? []) {
+				const number = pick(p, ['number', 'pinNumber', 'pin.number', 'id']);
+				const name = pick(p, ['name', 'pinName', 'pin.name', 'functionName']);
+				if (number && name) map.set(`${des}:${number}`, String(name));
+			}
+		}
+	}
+	catch (e) { console.warn('[powerdoc] 引脚名读取失败，将退化为按型号推断', e); }
+	return map;
+}
+
+async function collect() {
+	const [bomText, netlistText, pinNames] = await Promise.all([readBom(), readNetlist(), readPinNames()]);
+	if (!netlistText.trim()) {
+		throw new Error('拿不到网表。请确认当前打开的是原理图/工程，并且已经保存过。');
+	}
+	return assembleSchematic({ bomText, netlistText, pinNames });
+}
+
+/** 一键体检 */
+export async function powerCheck(): Promise<void> {
+	try {
+		(eda as any).sys_LoadingAndProgressBar?.createLoading?.();
+		const schematic = await collect();
+		const { items, tree } = runChecks(schematic);
+		const text = renderReport(items, tree);
+
+		try {
+			await (eda as any).sys_Storage.setExtensionUserConfig(REPORT_KEY, { text, summary: headline(items), at: Date.now() });
+		}
+		catch (e) { console.warn('[powerdoc] 报告暂存失败', e); }
+
+		console.log(text);
+		try {
+			await (eda as any).sys_IFrame.openIFrame('/iframe/powerdoc.html', 460, 620, 'powerdoc', { title: '电源体检' });
+		}
+		catch (e) {
+			console.warn('[powerdoc] 面板打开失败，退化为弹窗', e);
+			(eda as any).sys_Dialog.showInformationMessage(text, '电源体检');
+		}
+		(eda as any).sys_ToastMessage?.showMessage?.(headline(items));
+	}
+	catch (e: any) {
+		console.error(e);
+		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 出错了');
+	}
+	finally {
+		(eda as any).sys_LoadingAndProgressBar?.destroyLoading?.();
+	}
+}
+
+/** 诊断：把读到的原始数据打出来，便于适配不同版本的网表格式 */
+export async function powerDump(): Promise<void> {
+	try {
+		const bomText = await readBom();
+		const netlistText = await readNetlist();
+		const pins = await readPinNames();
+		const preview = [
+			`BOM ${bomText.length} 字符：`,
+			bomText.slice(0, 400),
+			'',
+			`网表 ${netlistText.length} 字符：`,
+			netlistText.slice(0, 600),
+			'',
+			`引脚名 ${pins.size} 条`,
+		].join('\n');
+		console.log('[powerdoc] 原始数据\n', bomText, '\n---\n', netlistText, '\n---', pins);
+		(eda as any).sys_Dialog.showInformationMessage(preview, `电源体检 · 诊断（v${extensionConfig.version}）`);
+	}
+	catch (e: any) {
+		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 诊断失败');
+	}
+}
+
+/** 保留 SDK 的 About */
+export function about(): void {
+	(eda as any).sys_Dialog.showInformationMessage(
+		(eda as any).sys_I18n.text('EasyEDA extension SDK v', undefined, undefined, extensionConfig.version),
+		'电源体检',
+	);
+}

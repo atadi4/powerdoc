@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>电源体检</title>
+<style>
+  :root {
+    --bg: #ffffff; --fg: #1a1a1a; --muted: #6b7280; --line: #e5e7eb;
+    --err: #dc2626; --warn: #d97706; --ok: #16a34a; --info: #2563eb; --unk: #7c3aed;
+    --card: #f9fafb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#1e1e1e; --fg:#e5e7eb; --muted:#9ca3af; --line:#333; --card:#262626;
+            --err:#f87171; --warn:#fbbf24; --ok:#4ade80; --info:#60a5fa; --unk:#c084fc; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:16px; background:var(--bg); color:var(--fg);
+         font: 13px/1.6 "Microsoft YaHei", "PingFang SC", system-ui, sans-serif; }
+  h1 { font-size:15px; margin:0 0 10px; font-weight:600; }
+  .summary { padding:10px 12px; border-radius:8px; background:var(--card);
+             border:1px solid var(--line); margin-bottom:14px; font-weight:600; }
+  .row { display:flex; gap:10px; padding:10px 0; border-bottom:1px solid var(--line); align-items:flex-start; }
+  .row:last-child { border-bottom:none; }
+  .mark { flex:0 0 18px; font-size:14px; line-height:1.5; }
+  .body { flex:1; }
+  .title { font-weight:600; }
+  .title.error { color:var(--err); } .title.warning { color:var(--warn); }
+  .title.ok { color:var(--ok); } .title.info { color:var(--info); } .title.unknown { color:var(--unk); }
+  .fix { color:var(--muted); margin-top:2px; }
+  .where { color:var(--muted); font-size:12px; margin-top:2px; }
+  pre.tree { background:var(--card); border:1px solid var(--line); border-radius:8px;
+             padding:10px 12px; overflow:auto; font: 12px/1.6 ui-monospace, Consolas, monospace; }
+  .foot { color:var(--muted); font-size:11px; margin-top:14px; }
+  .empty { color:var(--muted); }
+</style>
+</head>
+<body>
+<h1>电源体检</h1>
+<div id="app" class="empty">正在读取结果…</div>
+<div class="foot">离线静态分析。缺数据时会明确告诉你"算不了"，不会瞎猜。</div>
+<script>
+(function () {
+  function readReport() {
+    try { var v = window.eda && window.eda.sys_Storage && window.eda.sys_Storage.getExtensionUserConfig;
+          if (v) { var r = v('powerdoc-last-report'); if (r) return r; } } catch (e) {}
+    try { var raw = localStorage.getItem('powerdoc-last-report'); if (raw) return JSON.parse(raw); } catch (e) {}
+    return null;
+  }
+  var app = document.getElementById('app');
+  var cfg = readReport();
+  if (!cfg || !cfg.text) { app.textContent = '还没有体检结果，请在菜单里点「一键体检」。'; return; }
+
+  var html = '';
+  html += '<div class="summary">' + esc(cfg.summary || '') + '</div>';
+
+  var blocks = String(cfg.text).split(/\n\n+/);
+  var treeBlock = null;
+  var items = [];
+  blocks.forEach(function (b) {
+    if (b.indexOf('电源树') === 0 || b.indexOf('电源树：') === 0) treeBlock = b.replace(/^电源树[：:]\s*/, '');
+    else if (/^[❌⚠️✅ℹ️❔]/u.test(b.trim())) items.push(b.trim());
+  });
+
+  if (treeBlock) html += '<pre class="tree">' + esc(treeBlock) + '</pre>';
+
+  var SEV = { '❌': 'error', '⚠️': 'warning', '✅': 'ok', 'ℹ️': 'info', '❔': 'unknown' };
+  items.forEach(function (b) {
+    var lines = b.split('\n');
+    var first = lines[0];
+    var mark = first.slice(0, 2).trim();
+    var sev = SEV[mark] || 'info';
+    var title = first.replace(/^[❌⚠️✅ℹ️❔]\uFE0F?\s*/u, '');
+    var rest = lines.slice(1).map(function (l) { return l.replace(/^\s+/, ''); });
+    html += '<div class="row"><div class="mark">' + esc(mark) + '</div><div class="body">' +
+            '<div class="title ' + sev + '">' + esc(title) + '</div>' +
+            rest.map(function (l) {
+              var cls = l.indexOf('解决') === 0 ? 'fix' : (l.indexOf('位置') === 0 ? 'where' : 'fix');
+              return '<div class="' + cls + '">' + esc(l) + '</div>';
+            }).join('') +
+            '</div></div>';
+  });
+
+  app.className = '';
+  app.innerHTML = html;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+})();
+</script>
+</body>
+</html>
