@@ -163,40 +163,75 @@ async function readNetlist(): Promise<string> {
 	return '';
 }
 
+/** 运行轨迹：卡住时用来判断停在哪个接口 */
+const runTrace: string[] = [];
+function trace(msg: string): void {
+	const line = `${new Date().toLocaleTimeString()} ${msg}`;
+	runTrace.push(line);
+	if (runTrace.length > 40) runTrace.shift();
+	console.log('[powerdoc]', line);
+}
+
 /**
  * 引脚名（VIN / SW / FB / EN / PG）
- * 这部分 API 目前是 beta，拿不到也不影响主流程 —— 会退化为"按型号猜"。
+ * 只读位号以 U/Q 开头的芯片——绝大多数是稳压器、驱动、放大器。
+ * 90 个元件里只有十几个需要问，避免上百次往返把体检拖死。
  */
 async function readPinNames(): Promise<Map<string, string>> {
 	const map = new Map<string, string>();
+	const api = (eda as any).sch_PrimitiveComponent;
+	if (!api?.getAllPinsByPrimitiveId) { trace('引脚名：接口不可用'); return map; }
+
 	try {
-		const api = (eda as any).sch_PrimitiveComponent;
-		if (!api?.getAllPrimitiveId || !api?.getAllPinsByPrimitiveId) return map;
-		const ids: string[] = await withTimeout(Promise.resolve(api.getAllPrimitiveId()), 10000, [], "元件列表");
+		// 先尝试一次拿全部元件（一次调用），失败再退回逐个查询
+		let comps: any[] = [];
+		try {
+			comps = await withTimeout(Promise.resolve(api.getAll?.()), 10000, [], '元件列表 getAll');
+		}
+		catch { comps = []; }
+
+		if (!Array.isArray(comps) || !comps.length) {
+			const ids: string[] = await withTimeout(Promise.resolve(api.getAllPrimitiveId?.()), 10000, [], '元件 id 列表');
+			comps = ids.map((id) => ({ id }));
+			trace(`引脚名：getAll 不可用，退回逐个查询（${ids.length} 个）`);
+		}
+
 		const deadline = Date.now() + 20000;
-		for (const id of ids) {
-			if (Date.now() > deadline) { console.warn('[powerdoc] 引脚名读取超时，已读', map.size, '条'); break; }
-			const comp = await api.get(id);
-			const des = pick(comp, ['designator', 'Designator', 'value.designator', 'name']);
-			if (!des) continue;
-			const pins = await api.getAllPinsByPrimitiveId(id);
+		let chips = 0;
+		for (const comp of comps) {
+			if (Date.now() > deadline) { trace(`引脚名：超时，已处理 ${chips} 个芯片`); break; }
+			let id = comp.id ?? comp.primitiveId;
+			let des = pick(comp, ['designator', 'Designator', 'value.designator']);
+			if (!des && id) {
+				const full = await withTimeout(Promise.resolve(api.get(id)), 3000, undefined, `元件 ${id}`);
+				des = pick(full, ['designator', 'Designator', 'value.designator']);
+			}
+			if (!id || !des || !/^[UQ]/i.test(String(des))) continue;
+
+			const pins = await withTimeout(Promise.resolve(api.getAllPinsByPrimitiveId(id)), 3000, [], `引脚 ${des}`);
 			for (const p of pins ?? []) {
 				const number = pick(p, ['number', 'pinNumber', 'pin.number', 'id']);
 				const name = pick(p, ['name', 'pinName', 'pin.name', 'functionName']);
 				if (number && name) map.set(`${des}:${number}`, String(name));
 			}
+			chips++;
 		}
+		trace(`引脚名：${map.size} 条，读取了 ${chips} 个芯片`);
 	}
-	catch (e) { console.warn('[powerdoc] 引脚名读取失败，将退化为按型号推断', e); }
+	catch (e) {
+		trace(`引脚名读取失败：${String(e)}`);
+	}
 	return map;
 }
 
 async function collect() {
-	console.log('[powerdoc] 1/3 读取 BOM');
+	trace('1/3 读取 BOM');
 	const bomText = await readBom();
-	console.log('[powerdoc] 2/3 读取网表');
+	trace(`BOM ${bomText.length} 字符（${bomStatus}）`);
+	trace('2/3 读取网表');
 	const netlistText = await readNetlist();
-	console.log('[powerdoc] 3/3 读取引脚名');
+	trace(`网表 ${netlistText.length} 字符`);
+	trace('3/3 读取引脚名');
 	const pinNames = await readPinNames();
 	if (!netlistText.trim()) {
 		throw new Error('拿不到网表。请确认当前打开的是原理图/工程，并且已经保存过。');
@@ -274,6 +309,9 @@ export async function powerDump(): Promise<void> {
 			})(),
 			'',
 			identified,
+			'',
+			'运行轨迹：',
+			...runTrace.slice(-10),
 		].join('\n');
 		console.log('[powerdoc] 原始数据\n', bomText, '\n---\n', netlistText, '\n---', pins);
 		(eda as any).sys_Dialog.showInformationMessage(preview, `电源体检 · 诊断（v${extensionConfig.version}）`);
