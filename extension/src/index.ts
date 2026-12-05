@@ -9,6 +9,7 @@ import { assembleSchematic } from '../../src/core/assemble.js';
 import { runChecks } from '../../src/core/checks.js';
 import { buildPowerTree } from '../../src/core/power-tree.js';
 import { parseBom } from '../../src/core/parse/bom.js';
+import { buildPanelHtml } from './report-html.ts';
 import { renderReport, headline } from '../../src/core/report.js';
 
 const REPORT_KEY = 'powerdoc-last-report';
@@ -342,14 +343,37 @@ export async function fillParams(): Promise<void> {
 	}
 }
 
-/** 图文报告（实验）：依赖 iframe 与扩展的通信，部分客户端版本可能显示空白 */
+/** 图文报告：把数据直接写进页面，不依赖 iframe 与扩展的通信 */
 export async function powerPanel(): Promise<void> {
 	try {
-		await (eda as any).sys_IFrame.openIFrame('/iframe/powerdoc.html', 460, 620, 'powerdoc', { title: '电源体检' });
+		const cfg = (eda as any).sys_Storage.getExtensionUserConfig(REPORT_KEY) as { text?: string; summary?: string } | undefined;
+		if (!cfg?.text) {
+			(eda as any).sys_Dialog.showInformationMessage('还没有报告，请先点「一键体检」', '电源体检');
+			return;
+		}
+
+		const html = buildPanelHtml(cfg.text, cfg.summary ?? '');
+		let opened = false;
+
+		// 首选：数据内联的 data URL，页面自身就是完整的，不需要再读取任何东西
+		try {
+			const bytes = new TextEncoder().encode(html);
+			let bin = '';
+			for (const b of bytes) bin += String.fromCharCode(b);
+			const result = await (eda as any).sys_IFrame.openIFrame(`data:text/html;base64,${btoa(bin)}`, 460, 640, 'powerdoc', { title: '电源体检' });
+			opened = result !== false;
+		}
+		catch (e) { console.warn('[powerdoc] data URL 面板失败，尝试包内页面', e); }
+
+		// 退路：包内静态页面（依赖 iframe 能访问存储）
+		if (!opened) {
+			try { await (eda as any).sys_IFrame.openIFrame('/iframe/powerdoc.html', 460, 640, 'powerdoc', { title: '电源体检' }); }
+			catch { await (eda as any).sys_IFrame.openIFrame('iframe/powerdoc.html', 460, 640, 'powerdoc', {}); }
+		}
+		trace('图文报告已打开');
 	}
 	catch (e: any) {
-		(eda as any).sys_Dialog.showInformationMessage(`图文面板打不开：${String(e?.message ?? e)}
-请改用「一键体检」查看文本报告`, '电源体检');
+		(eda as any).sys_Dialog.showInformationMessage(`图文面板打不开：${String(e?.message ?? e)}\n请改用「一键体检」查看文本报告`, '电源体检');
 	}
 }
 
