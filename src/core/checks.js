@@ -91,7 +91,9 @@ export function checkRail(rail) {
       const ipeak = iout + dI / 2;
       const vripple = dI / (8 * fsw * cout);
 
-      out.push(item("info", "RIPPLE_CALC", `${rail.net} 计算纹波约 ${formatSI(vripple, "V")}，电感峰值电流 ${formatSI(ipeak, "A")}`));
+      out.push(item("info", "RIPPLE_CALC", `${rail.net} 计算纹波约 ${formatSI(vripple, "V")}，电感峰值电流 ${formatSI(ipeak, "A")}`, {
+        detail: `Vin=${formatSI(vin, "V")}，Vout=${formatSI(vout, "V")}，Iout=${formatSI(iout, "A")}，Fsw=${formatSI(fsw, "Hz")}，L=${formatSI(L, "H")}，Cout=${formatSI(cout, "F")}；纹波只计电容，未计 ESR`,
+      }));
 
       const isat = parseSI(attr(rail.inductor ?? {}, "Isat", "ISAT", "SaturationCurrent"));
       if (isat != null) {

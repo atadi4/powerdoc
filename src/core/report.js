@@ -68,6 +68,7 @@ export function renderReport(items, tree) {
     lines.push(`${SEV_MARK[i.severity]} ${i.title}`);
     if (i.fix?.text) lines.push(`   解决：${i.fix.text}`);
     if (i.where?.length) lines.push(`   位置：${i.where.map((w) => w.designator).join("、")}`);
+    if (i.detail) lines.push(`   依据：${i.detail}`);
   }
   return lines.join("\n");
 }
