@@ -97,6 +97,16 @@ function pick(obj: any, keys: string[]): any {
 
 const fileToText = async (file?: File) => (file ? await file.text() : '');
 
+/** 任何一步都不能无限等待：超时就降级，别让转圈卡死 */
+function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T, label: string): Promise<T> {
+	return Promise.race([
+		promise.catch((e) => { console.warn(`[powerdoc] ${label} 失败`, e); return fallback; }),
+		new Promise<T>((resolve) => {
+			setTimeout(() => { console.warn(`[powerdoc] ${label} 超时 ${ms}ms`); resolve(fallback); }, ms);
+		}),
+	]);
+}
+
 /** BOM 是否被导出成了"整列拼成一行"的坏格式：同一串长文本套给所有位号 */
 function bomLooksBroken(text: string): boolean {
 	if (!text.trim()) return true;
@@ -128,11 +138,11 @@ async function readBom(): Promise<string> {
 		}
 	};
 
-	const plain = await fetchBom();
+	const plain = await withTimeout(fetchBom(), 15000, "", "BOM 默认模板");
 	if (!bomLooksBroken(plain)) { bomStatus = "默认模板"; return plain; }
 
 	const wanted = ["Designator", "Comment", "Footprint", "Part", "Isat", "ILoad", "IoutMax", "Fsw", "Vin", "Vout"];
-	const rich = await fetchBom(wanted);
+	const rich = await withTimeout(fetchBom(wanted), 15000, "", "BOM 自定义列模板");
 	if (!bomLooksBroken(rich)) { bomStatus = "自定义列模板"; return rich; }
 
 	bomStatus = "不可用（已忽略）";
@@ -144,7 +154,7 @@ async function readBom(): Promise<string> {
 async function readNetlist(): Promise<string> {
 	for (const type of ['PROTEL', 'PADS', 'EASYEDA'] as const) {
 		try {
-			const f = await (eda as any).sch_ManufactureData.getNetlistFile(undefined, type);
+			const f = await withTimeout((eda as any).sch_ManufactureData.getNetlistFile(undefined, type), 15000, undefined, `网表 ${type}`);
 			const text = await fileToText(f);
 			if (text && text.trim()) return text;
 		}
@@ -162,8 +172,10 @@ async function readPinNames(): Promise<Map<string, string>> {
 	try {
 		const api = (eda as any).sch_PrimitiveComponent;
 		if (!api?.getAllPrimitiveId || !api?.getAllPinsByPrimitiveId) return map;
-		const ids: string[] = await api.getAllPrimitiveId();
+		const ids: string[] = await withTimeout(Promise.resolve(api.getAllPrimitiveId()), 10000, [], "元件列表");
+		const deadline = Date.now() + 20000;
 		for (const id of ids) {
+			if (Date.now() > deadline) { console.warn('[powerdoc] 引脚名读取超时，已读', map.size, '条'); break; }
 			const comp = await api.get(id);
 			const des = pick(comp, ['designator', 'Designator', 'value.designator', 'name']);
 			if (!des) continue;
@@ -180,7 +192,12 @@ async function readPinNames(): Promise<Map<string, string>> {
 }
 
 async function collect() {
-	const [bomText, netlistText, pinNames] = await Promise.all([readBom(), readNetlist(), readPinNames()]);
+	console.log('[powerdoc] 1/3 读取 BOM');
+	const bomText = await readBom();
+	console.log('[powerdoc] 2/3 读取网表');
+	const netlistText = await readNetlist();
+	console.log('[powerdoc] 3/3 读取引脚名');
+	const pinNames = await readPinNames();
 	if (!netlistText.trim()) {
 		throw new Error('拿不到网表。请确认当前打开的是原理图/工程，并且已经保存过。');
 	}
@@ -316,6 +333,17 @@ async function locateDesignator(designator: string): Promise<boolean> {
 	catch (e) {
 		console.warn('[powerdoc] 定位失败', e);
 		return false;
+	}
+}
+
+/** 只看上次的报告，不重新计算——体检卡住时的保险出口 */
+export function lastReport(): void {
+	try {
+		const cfg = (eda as any).sys_Storage.getExtensionUserConfig(REPORT_KEY);
+		(eda as any).sys_Dialog.showInformationMessage(cfg?.text ?? '还没有报告，请先点「一键体检」', '电源体检 · 上次结果');
+	}
+	catch (e: any) {
+		(eda as any).sys_Dialog.showInformationMessage(String(e?.message ?? e), '电源体检 · 读取失败');
 	}
 }
 

@@ -138,10 +138,11 @@
 
     var sent = publish("powerdoc:rerun", { at: Date.now() });
     app.innerHTML = '<p class="ok">已保存。</p>';
-    actions.hidden = true;
+    document.getElementById("save").style.display = "none";
+    document.getElementById("skip").textContent = "关闭";
     foot.textContent = sent
-      ? "正在重新体检…"
-      : "已保存。请从菜单再点一次「一键体检」查看结果。";
+      ? "正在重新体检…如果 10 秒没有反应，请关闭本窗口，从菜单点「一键体检」。"
+      : "已保存。关闭本窗口后，从菜单点「一键体检」重新体检。";
   });
 
   document.getElementById("skip").addEventListener("click", function () {
