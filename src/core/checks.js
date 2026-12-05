@@ -294,6 +294,22 @@ export function runChecks(schematic) {
   const tree = buildPowerTree(schematic);
   const items = [...tree.issues];
 
+  // 位号重复会让两个不同器件被当成同一个，结论必然错
+  const counts = new Map();
+  for (const c of schematic.components ?? []) {
+    if (!c.designator) continue;
+    counts.set(c.designator, (counts.get(c.designator) ?? 0) + 1);
+  }
+  const dups = [...counts].filter(([, n]) => n > 1).map(([designator, count]) => ({ designator, count }));
+  if (dups.length) {
+    const sample = dups.slice(0, 5).map((d) => `${d.designator}×${d.count}`).join("、");
+    items.push(item("error", "DESIGNATOR_DUPLICATE",
+      `位号重复：${sample}${dups.length > 5 ? " 等" : ""}，体检结果不可靠`, {
+        where: dups.slice(0, 5).map((d) => ({ designator: d.designator })),
+        fix: { kind: "advice", text: "先在 EDA 里重新分配位号，再跑体检" },
+      }));
+  }
+
   // 空结果不能显示成"一切正常"——那是最误导人的一种输出
   if (!(schematic.components ?? []).length) {
     items.push(item("error", "NOTHING_READ", "没读到任何元件：BOM 和网表都是空的", {

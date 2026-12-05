@@ -118,3 +118,26 @@ test("整列拼成一行导出的坏 BOM 不会造出一堆稳压器", async () 
     assert.notEqual(classify(c).kind, "regulator", `${c.designator} 不应被判为稳压器`);
   }
 });
+
+test("INA240 电流检测放大器不是稳压器", () => {
+  const ina = {
+    designator: "U1",
+    deviceName: "INA240A2DR",
+    pins: [pin(1, "IN+", "A"), pin(2, "IN-", "B"), pin(3, "REF1", "C"), pin(4, "REF2", "C"), pin(5, "OUT", "D"), pin(6, "V+", "5V"), pin(7, "GND", "GND"), pin(8, "NC", "")],
+  };
+  assert.notEqual(classify(ina).kind, "regulator");
+});
+
+test("位号重复会报错，而不是悄悄合并", async () => {
+  const { runChecks } = await import("../src/core/checks.js");
+  const schematic = {
+    components: [
+      { id: "c1a", designator: "C1", value: "10uF", pins: [pin(1, "1", "A"), pin(2, "2", "GND")] },
+      { id: "c1b", designator: "C1", value: "100nF", pins: [pin(1, "1", "B"), pin(2, "2", "GND")] },
+    ],
+  };
+  const { items } = runChecks(schematic);
+  const dup = items.find((i) => i.code === "DESIGNATOR_DUPLICATE");
+  assert.ok(dup, "重复位号必须报出来");
+  assert.equal(dup.severity, "error");
+});
